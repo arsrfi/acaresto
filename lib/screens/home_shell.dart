@@ -414,8 +414,8 @@ class _HomeShellState extends State<HomeShell> {
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: hasActiveChild
-                                      ? FontWeight.w800
-                                      : FontWeight.w600,
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
                                   color: hasActiveChild
                                       ? AppTheme.primary
                                       : null,
@@ -469,7 +469,7 @@ class _HomeShellState extends State<HomeShell> {
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: active
-                                        ? FontWeight.w800
+                                        ? FontWeight.w600
                                         : FontWeight.w500,
                                     color: active ? AppTheme.primary : null,
                                   ),
@@ -544,7 +544,7 @@ class _HomeShellState extends State<HomeShell> {
               title,
               style: TextStyle(
                 fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 color: selected ? AppTheme.primary : null,
               ),
             ),

@@ -1067,11 +1067,13 @@ class _MiniPrinterScreenState extends State<MiniPrinterScreen>
                     Text(
                       previewText,
                       style: TextStyle(
-                        fontFamily: 'Consolas',
+                        fontFamily: AppTheme.fontFamily,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                         color: Colors.black87,
                         height: _cfg.lineSpacing,
+                        fontWeight: FontWeight.w400,
                         fontSize: _cfg.fontSize.startsWith('Kecil')
-                            ? 10
+                            ? 10.5
                             : (_cfg.fontSize.startsWith('Besar') ? 13 : 11.5),
                       ),
                     ),
