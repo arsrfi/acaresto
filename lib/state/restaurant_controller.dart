@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/company_profile.dart';
+import '../models/printer_models.dart';
 import '../models/store_models.dart';
 import '../services/database_service.dart';
+import '../services/printer_service.dart';
 
 class RestaurantController extends ChangeNotifier {
   RestaurantController({
@@ -17,6 +19,7 @@ class RestaurantController extends ChangeNotifier {
   }
 
   final DatabaseService _db;
+  final PrinterService printerService = const PrinterService();
 
   ThemeMode _themeMode = ThemeMode.dark;
   String _selectedMenuKey = 'dashboard';
@@ -58,6 +61,8 @@ class RestaurantController extends ChangeNotifier {
   List<CashierShift> _shifts = [];
   List<AppUser> _users = [];
   List<AuditLog> _auditLogs = [];
+  Map<DocumentPrintType, MiniPrinterConfig> _printerConfigs = {};
+  List<PrintQueueItem> _printQueue = [];
 
   // POS Cart State
   final List<PosCartLine> _posCart = [];
@@ -112,6 +117,12 @@ class RestaurantController extends ChangeNotifier {
   List<CashierShift> get shifts => List.unmodifiable(_shifts);
   List<AppUser> get users => List.unmodifiable(_users);
   List<AuditLog> get auditLogs => List.unmodifiable(_auditLogs);
+  List<PrintQueueItem> get printQueue => List.unmodifiable(_printQueue);
+  List<PrintQueueItem> get pendingPrintQueue =>
+      _printQueue.where((q) => q.status == 'queued').toList();
+
+  MiniPrinterConfig getPrinterConfig(DocumentPrintType type) =>
+      _printerConfigs[type] ?? const MiniPrinterConfig();
 
   CashierShift? get activeShift {
     for (final s in _shifts) {
@@ -326,6 +337,8 @@ class RestaurantController extends ChangeNotifier {
     _shifts = await _db.loadShifts(_activeDatabase);
     _users = await _db.loadUsers(_activeDatabase);
     _auditLogs = await _db.loadAuditLogs(_activeDatabase);
+    _printerConfigs = await _db.loadPrinterConfigs(_activeDatabase);
+    _printQueue = await _db.loadPrintQueue(_activeDatabase);
     if (_customers.isNotEmpty && _selectedCustomerId == null) {
       _selectedCustomerId = _customers.first.id;
     }
@@ -866,5 +879,73 @@ class RestaurantController extends ChangeNotifier {
   Future<void> restoreBackup(String backupFilePath) async {
     await _db.restoreDatabase(_activeDatabase, backupFilePath);
     await reloadAllData();
+  }
+
+  // --- Mini Printer & Print Queue ---
+  Future<void> savePrinterConfig(
+    DocumentPrintType type,
+    MiniPrinterConfig config,
+  ) async {
+    await _db.savePrinterConfig(
+      dbName: _activeDatabase,
+      docType: type,
+      config: config,
+      actorUsername: currentUsername,
+    );
+    await reloadAllData();
+  }
+
+  Future<PrinterConnectionResult> printSaleReceipt(
+    SaleTransaction sale, {
+    bool isReprint = false,
+  }) async {
+    final cfg = getPrinterConfig(DocumentPrintType.notaKasir);
+    var content = printerService.formatSaleReceipt(
+      config: cfg,
+      company: _companyProfile,
+      sale: sale,
+    );
+    if (isReprint) {
+      content = '*** CETAK ULANG (REPRINT) ***\n$content';
+    }
+    final res = await printerService.printTextDocument(
+      config: cfg,
+      content: content,
+    );
+    if (!res.ok) {
+      await _db.enqueuePrintJob(
+        _activeDatabase,
+        PrintQueueItem(
+          id: 'pq_${DateTime.now().microsecondsSinceEpoch}',
+          docType: DocumentPrintType.notaKasir.key,
+          referenceNumber: sale.invoiceNumber,
+          contentText: content,
+          status: 'queued',
+          createdAt: DateTime.now(),
+          errorMessage: res.message,
+        ),
+      );
+      await reloadAllData();
+    }
+    return res;
+  }
+
+  Future<PrinterConnectionResult> retryPrintQueueItem(
+    PrintQueueItem item,
+  ) async {
+    final docType = DocumentPrintType.values.firstWhere(
+      (t) => t.key == item.docType,
+      orElse: () => DocumentPrintType.notaKasir,
+    );
+    final cfg = getPrinterConfig(docType);
+    final res = await printerService.printTextDocument(
+      config: cfg,
+      content: item.contentText,
+    );
+    if (res.ok) {
+      await _db.markPrintJobPrinted(_activeDatabase, item.id);
+      await reloadAllData();
+    }
+    return res;
   }
 }

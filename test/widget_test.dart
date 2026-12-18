@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:acaresto/main.dart';
 import 'package:acaresto/models/company_profile.dart';
+import 'package:acaresto/models/printer_models.dart';
 import 'package:acaresto/services/database_service.dart';
 import 'package:acaresto/state/restaurant_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,6 +74,25 @@ void main() {
     // Second database remains completely untouched
     final baliSales = await dbService.loadSales('cabang_bali.db');
     expect(baliSales, isEmpty);
+
+    // Per-database Mini Printer configuration isolation
+    await ctrl.savePrinterConfig(
+      DocumentPrintType.notaKasir,
+      const MiniPrinterConfig(
+        paperSize: '48 Kolom (8.5mm)',
+        headerText: 'TOKO DATABASE 1',
+        copies: 2,
+      ),
+    );
+    expect(
+      ctrl.getPrinterConfig(DocumentPrintType.notaKasir).headerText,
+      'TOKO DATABASE 1',
+    );
+    final baliConfigs = await dbService.loadPrinterConfigs('cabang_bali.db');
+    expect(
+      baliConfigs[DocumentPrintType.notaKasir]?.headerText,
+      'ACARESTO STORE',
+    );
   });
 
   testWidgets('AcaResto desktop login, dashboard, and POS barcode flow',

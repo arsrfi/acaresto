@@ -275,6 +275,20 @@ class _SalesModuleScreenState extends State<SalesModuleScreen> {
                               onPressed: () => _openSaleDetailPage(ctrl, s),
                               child: const Text('Detail'),
                             ),
+                            TextButton(
+                              onPressed: () async {
+                                final res = await ctrl.printSaleReceipt(
+                                  s,
+                                  isReprint: true,
+                                );
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(res.message)),
+                                  );
+                                }
+                              },
+                              child: const Text('Cetak Ulang'),
+                            ),
                             if (!isVoid && ctrl.permissions.canVoid)
                               TextButton(
                                 onPressed: () => _confirmVoid(context, ctrl, s),

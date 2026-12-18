@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../models/company_profile.dart';
+import '../models/printer_models.dart';
 import '../models/store_models.dart';
 
 class DatabaseService {
@@ -94,7 +95,7 @@ class DatabaseService {
 
     final db = await openDatabase(
       dbPath,
-      version: 3,
+      version: 4,
       onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, version) async => _createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) async => _upgradeSchema(db),
@@ -145,7 +146,7 @@ class DatabaseService {
     final dbPath = await getDatabaseFilePath(dbName);
     return openDatabase(
       dbPath,
-      version: 3,
+      version: 4,
       onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, version) async => _createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) async => _upgradeSchema(db),
@@ -557,6 +558,25 @@ class DatabaseService {
         action TEXT NOT NULL,
         details TEXT NOT NULL,
         created_at TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS printer_configs (
+        doc_type TEXT PRIMARY KEY,
+        config_json TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS print_queue (
+        id TEXT PRIMARY KEY,
+        doc_type TEXT NOT NULL,
+        reference_number TEXT NOT NULL,
+        content_text TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        error_message TEXT NOT NULL DEFAULT ''
       )
     ''');
   }
@@ -2926,5 +2946,115 @@ class DatabaseService {
     final normalized = _normalizeDbName(dbName);
     final target = File(p.join(dbDir.path, normalized));
     await File(backupFilePath).copy(target.path);
+  }
+
+  // --- Mini Printer Configs & Print Queue ---
+  Future<Map<DocumentPrintType, MiniPrinterConfig>> loadPrinterConfigs(
+    String dbName,
+  ) async {
+    final db = await _openDb(dbName);
+    try {
+      final rows = await db.query('printer_configs');
+      final result = <DocumentPrintType, MiniPrinterConfig>{};
+      for (final type in DocumentPrintType.values) {
+        result[type] = const MiniPrinterConfig();
+      }
+      for (final r in rows) {
+        final key = r['doc_type'] as String;
+        final match = DocumentPrintType.values.where((t) => t.key == key);
+        if (match.isNotEmpty) {
+          result[match.first] = MiniPrinterConfig.fromJson(
+            jsonDecode(r['config_json'] as String) as Map<String, dynamic>,
+          );
+        }
+      }
+      return result;
+    } finally {
+      await db.close();
+    }
+  }
+
+  Future<void> savePrinterConfig({
+    required String dbName,
+    required DocumentPrintType docType,
+    required MiniPrinterConfig config,
+    required String actorUsername,
+  }) async {
+    final db = await _openDb(dbName);
+    try {
+      await db.transaction((txn) async {
+        await txn.insert(
+          'printer_configs',
+          {
+            'doc_type': docType.key,
+            'config_json': jsonEncode(config.toJson()),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        await _writeAudit(
+          txn,
+          actorUsername,
+          'SAVE_PRINTER_CONFIG',
+          'Simpan pengaturan Mini Printer (${docType.label}) -> ${config.selectedPrinterName}',
+        );
+      });
+    } finally {
+      await db.close();
+    }
+  }
+
+  Future<List<PrintQueueItem>> loadPrintQueue(String dbName) async {
+    final db = await _openDb(dbName);
+    try {
+      final rows = await db.query('print_queue', orderBy: 'created_at DESC');
+      return rows
+          .map((r) => PrintQueueItem(
+                id: r['id'] as String,
+                docType: r['doc_type'] as String,
+                referenceNumber: r['reference_number'] as String,
+                contentText: r['content_text'] as String,
+                status: r['status'] as String,
+                createdAt: DateTime.parse(r['created_at'] as String),
+                errorMessage: (r['error_message'] as String?) ?? '',
+              ))
+          .toList();
+    } finally {
+      await db.close();
+    }
+  }
+
+  Future<void> enqueuePrintJob(String dbName, PrintQueueItem item) async {
+    final db = await _openDb(dbName);
+    try {
+      await db.insert(
+        'print_queue',
+        {
+          'id': item.id,
+          'doc_type': item.docType,
+          'reference_number': item.referenceNumber,
+          'content_text': item.contentText,
+          'status': item.status,
+          'created_at': item.createdAt.toIso8601String(),
+          'error_message': item.errorMessage,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } finally {
+      await db.close();
+    }
+  }
+
+  Future<void> markPrintJobPrinted(String dbName, String id) async {
+    final db = await _openDb(dbName);
+    try {
+      await db.update(
+        'print_queue',
+        {'status': 'printed', 'error_message': ''},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    } finally {
+      await db.close();
+    }
   }
 }

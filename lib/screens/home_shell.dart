@@ -6,6 +6,7 @@ import 'accounting_module_screen.dart';
 import 'dashboard_screen.dart';
 import 'inventory_module_screen.dart';
 import 'master_data_screen.dart';
+import 'mini_printer_screen.dart';
 import 'pos_screen.dart';
 import 'purchasing_module_screen.dart';
 import 'reports_module_screen.dart';
@@ -139,6 +140,7 @@ class _HomeShellState extends State<HomeShell> {
         ('set_inventory', 'Persediaan'),
         ('set_accounting', 'Akuntansi'),
         ('set_appearance', 'Tampilan'),
+        ('set_miniprinter', 'Perangkat: Mini Printer'),
         ('set_backup', 'Backup & Restore'),
       ],
     ),
@@ -199,6 +201,12 @@ class _HomeShellState extends State<HomeShell> {
         key: ValueKey(k),
         controller: ctrl,
         sectionKey: k,
+      );
+    }
+    if (k == 'set_miniprinter') {
+      return MiniPrinterScreen(
+        key: const ValueKey('set_miniprinter'),
+        controller: ctrl,
       );
     }
     if (k.startsWith('set_')) {

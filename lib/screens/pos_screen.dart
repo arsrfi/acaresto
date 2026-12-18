@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../models/printer_models.dart';
 import '../models/store_models.dart';
 import '../state/restaurant_controller.dart';
 import '../theme/app_theme.dart';
@@ -697,9 +698,20 @@ class _PosScreenState extends State<PosScreen> {
                 ),
               ),
               actions: [
+                OutlinedButton(
+                  onPressed: () async {
+                    final res = await ctrl.printSaleReceipt(s, isReprint: true);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(res.message)),
+                      );
+                    }
+                  },
+                  child: const Text('Cetak Ulang'),
+                ),
                 FilledButton(
                   onPressed: () => Navigator.pop(ctx),
-                  child: const Text('Tutup & Cetak'),
+                  child: const Text('Tutup'),
                 ),
               ],
             );
@@ -815,6 +827,19 @@ class _PosScreenState extends State<PosScreen> {
                             nonCashMethod: nonCashMethod,
                             paymentType: paymentType,
                           );
+                          final printerCfg =
+                              ctrl.getPrinterConfig(DocumentPrintType.notaKasir);
+                          if (printerCfg.autoPrintOnSale) {
+                            final printRes = await ctrl.printSaleReceipt(sale);
+                            if (context.mounted && !printRes.ok) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                      'Printer offline — nota masuk antrean cetak (${printRes.message})'),
+                                ),
+                              );
+                            }
+                          }
                           setState(() => completedSale = sale);
                         } catch (e) {
                           if (context.mounted) {
