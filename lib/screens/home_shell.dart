@@ -10,6 +10,7 @@ import 'mini_printer_screen.dart';
 import 'pos_screen.dart';
 import 'purchasing_module_screen.dart';
 import 'reports_module_screen.dart';
+import 'restaurant_ops_screen.dart';
 import 'sales_module_screen.dart';
 import 'settings_module_screen.dart';
 
@@ -44,6 +45,15 @@ class _HomeShellState extends State<HomeShell> {
       key: 'dashboard',
       title: 'Dashboard',
       icon: Icons.dashboard_outlined,
+    ),
+    _SidebarGroup(
+      key: 'restaurant',
+      title: 'Restoran & Dapur',
+      icon: Icons.restaurant_outlined,
+      children: [
+        ('resto_tables', 'Denah & Meja'),
+        ('resto_kitchen', 'Kitchen Display (Dapur)'),
+      ],
     ),
     _SidebarGroup(
       key: 'master',
@@ -157,6 +167,13 @@ class _HomeShellState extends State<HomeShell> {
     final k = ctrl.selectedMenuKey;
     if (k == 'dashboard') {
       return DashboardScreen(key: const ValueKey('dashboard'), controller: ctrl);
+    }
+    if (k.startsWith('resto_')) {
+      return RestaurantOpsScreen(
+        key: ValueKey(k),
+        controller: ctrl,
+        sectionKey: k,
+      );
     }
     if (k.startsWith('master_')) {
       return MasterDataScreen(

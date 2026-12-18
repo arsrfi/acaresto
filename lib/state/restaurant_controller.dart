@@ -63,6 +63,12 @@ class RestaurantController extends ChangeNotifier {
   List<AuditLog> _auditLogs = [];
   Map<DocumentPrintType, MiniPrinterConfig> _printerConfigs = {};
   List<PrintQueueItem> _printQueue = [];
+  List<RestaurantTableRecord> _restaurantTables = [];
+  List<KitchenTicket> _kitchenTickets = [];
+
+  // Restaurant POS Order Type & Table State
+  String _posOrderType = 'Dine-In'; // Dine-In, Takeaway, Delivery
+  String _selectedTableId = 't1';
 
   // POS Cart State
   final List<PosCartLine> _posCart = [];
@@ -120,6 +126,21 @@ class RestaurantController extends ChangeNotifier {
   List<PrintQueueItem> get printQueue => List.unmodifiable(_printQueue);
   List<PrintQueueItem> get pendingPrintQueue =>
       _printQueue.where((q) => q.status == 'queued').toList();
+  List<RestaurantTableRecord> get restaurantTables =>
+      List.unmodifiable(_restaurantTables);
+  List<KitchenTicket> get kitchenTickets => List.unmodifiable(_kitchenTickets);
+  int get activeKitchenCount => _kitchenTickets
+      .where((k) => k.status == 'Menunggu' || k.status == 'Dimasak')
+      .length;
+  String get posOrderType => _posOrderType;
+  String get selectedTableId => _selectedTableId;
+  RestaurantTableRecord? get selectedTable {
+    if (_restaurantTables.isEmpty) return null;
+    return _restaurantTables.firstWhere(
+      (t) => t.id == _selectedTableId,
+      orElse: () => _restaurantTables.first,
+    );
+  }
 
   MiniPrinterConfig getPrinterConfig(DocumentPrintType type) =>
       _printerConfigs[type] ?? const MiniPrinterConfig();
@@ -339,6 +360,8 @@ class RestaurantController extends ChangeNotifier {
     _auditLogs = await _db.loadAuditLogs(_activeDatabase);
     _printerConfigs = await _db.loadPrinterConfigs(_activeDatabase);
     _printQueue = await _db.loadPrintQueue(_activeDatabase);
+    _restaurantTables = await _db.loadRestaurantTables(_activeDatabase);
+    _kitchenTickets = await _db.loadKitchenTickets(_activeDatabase);
     if (_customers.isNotEmpty && _selectedCustomerId == null) {
       _selectedCustomerId = _customers.first.id;
     }
@@ -577,6 +600,29 @@ class RestaurantController extends ChangeNotifier {
       sale: sale,
       allowNegativeStock: permissions.allowNegativeStock,
     );
+
+    // Send to Kitchen Display & mark Dine-In table occupied
+    final tbl = selectedTable;
+    final tableLabel =
+        _posOrderType == 'Dine-In' && tbl != null ? tbl.name : _posOrderType;
+    await _db.insertKitchenTicket(
+      _activeDatabase,
+      KitchenTicket(
+        id: 'kt_${now.microsecondsSinceEpoch}',
+        orderNumber: sale.invoiceNumber,
+        tableName: tableLabel,
+        orderType: _posOrderType,
+        items: sale.items,
+        status: 'Menunggu',
+        createdAt: now,
+      ),
+    );
+    if (_posOrderType == 'Dine-In' && tbl != null) {
+      tbl.status = 'Terisi';
+      tbl.activeOrderNumber = sale.invoiceNumber;
+      if (tbl.guestCount == 0) tbl.guestCount = 2;
+      await _db.saveRestaurantTable(_activeDatabase, tbl);
+    }
 
     _posCart.clear();
     _discountPercent = 0;
@@ -882,6 +928,59 @@ class RestaurantController extends ChangeNotifier {
   }
 
   // --- Mini Printer & Print Queue ---
+  void setPosOrderType(String type) {
+    _posOrderType = type;
+    notifyListeners();
+  }
+
+  void setSelectedTable(String tableId) {
+    _selectedTableId = tableId;
+    notifyListeners();
+  }
+
+  Future<void> updateTableStatus(
+    String tableId,
+    String status, {
+    int? guests,
+  }) async {
+    final idx = _restaurantTables.indexWhere((t) => t.id == tableId);
+    if (idx < 0) return;
+    _restaurantTables[idx].status = status;
+    if (status == 'Tersedia' || status == 'Dibersihkan') {
+      _restaurantTables[idx].guestCount = 0;
+      _restaurantTables[idx].activeOrderNumber = null;
+    } else if (guests != null) {
+      _restaurantTables[idx].guestCount = guests;
+    }
+    await _db.saveRestaurantTable(_activeDatabase, _restaurantTables[idx]);
+    notifyListeners();
+  }
+
+  Future<void> advanceKitchenTicket(String ticketId) async {
+    final idx = _kitchenTickets.indexWhere((k) => k.id == ticketId);
+    if (idx < 0) return;
+    final t = _kitchenTickets[idx];
+    String next = t.status;
+    if (t.status == 'Menunggu') {
+      next = 'Dimasak';
+    } else if (t.status == 'Dimasak') {
+      next = 'Siap Saji';
+    } else if (t.status == 'Siap Saji') {
+      next = 'Selesai';
+      final tblIdx = _restaurantTables
+          .indexWhere((tb) => tb.activeOrderNumber == t.orderNumber);
+      if (tblIdx >= 0) {
+        _restaurantTables[tblIdx].status = 'Dibersihkan';
+        _restaurantTables[tblIdx].activeOrderNumber = null;
+        _restaurantTables[tblIdx].guestCount = 0;
+        await _db.saveRestaurantTable(
+            _activeDatabase, _restaurantTables[tblIdx]);
+      }
+    }
+    await _db.updateKitchenTicketStatus(_activeDatabase, t.id, next);
+    await reloadAllData();
+  }
+
   Future<void> savePrinterConfig(
     DocumentPrintType type,
     MiniPrinterConfig config,

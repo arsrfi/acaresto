@@ -338,24 +338,63 @@ class _PosScreenState extends State<PosScreen> {
             ),
           ),
 
-          // Customer Dropdown
+          // Restaurant Order Type & Table Selector
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18),
-            child: DropdownButtonFormField<String>(
-              initialValue: ctrl.selectedCustomer?.id,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Pelanggan',
-                contentPadding:
-                    EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              ),
-              items: ctrl.customers.map((c) {
-                return DropdownMenuItem(
-                  value: c.id,
-                  child: Text(c.name, overflow: TextOverflow.ellipsis),
-                );
-              }).toList(),
-              onChanged: ctrl.setSelectedCustomer,
+            child: Column(
+              children: [
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'Dine-In', label: Text('Dine-In')),
+                    ButtonSegment(value: 'Takeaway', label: Text('Takeaway')),
+                    ButtonSegment(value: 'Delivery', label: Text('Delivery')),
+                  ],
+                  selected: {ctrl.posOrderType},
+                  onSelectionChanged: (v) => ctrl.setPosOrderType(v.first),
+                ),
+                if (ctrl.posOrderType == 'Dine-In' &&
+                    ctrl.restaurantTables.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: ctrl.selectedTable?.id,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Meja Restoran',
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                    items: ctrl.restaurantTables.map((t) {
+                      return DropdownMenuItem(
+                        value: t.id,
+                        child: Text(
+                          '${t.name} (${t.zone} • ${t.status})',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (id) {
+                      if (id != null) ctrl.setSelectedTable(id);
+                    },
+                  ),
+                ],
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: ctrl.selectedCustomer?.id,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Pelanggan',
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  ),
+                  items: ctrl.customers.map((c) {
+                    return DropdownMenuItem(
+                      value: c.id,
+                      child: Text(c.name, overflow: TextOverflow.ellipsis),
+                    );
+                  }).toList(),
+                  onChanged: ctrl.setSelectedCustomer,
+                ),
+              ],
             ),
           ),
           const Divider(height: 20),

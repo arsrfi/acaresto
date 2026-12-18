@@ -859,6 +859,46 @@ class StoreSettings {
       );
 }
 
+class RestaurantTableRecord {
+  RestaurantTableRecord({
+    required this.id,
+    required this.name,
+    required this.zone,
+    required this.capacity,
+    required this.status, // Tersedia, Terisi, Dipesan, Dibersihkan
+    this.guestCount = 0,
+    this.activeOrderNumber,
+  });
+
+  final String id;
+  final String name;
+  final String zone;
+  final int capacity;
+  String status;
+  int guestCount;
+  String? activeOrderNumber;
+}
+
+class KitchenTicket {
+  KitchenTicket({
+    required this.id,
+    required this.orderNumber,
+    required this.tableName,
+    required this.orderType,
+    required this.items,
+    required this.status, // Menunggu, Dimasak, Siap Saji, Selesai
+    required this.createdAt,
+  });
+
+  final String id;
+  final String orderNumber;
+  final String tableName;
+  final String orderType;
+  final List<SaleItemRecord> items;
+  String status;
+  final DateTime createdAt;
+}
+
 class AuditLog {
   const AuditLog({
     required this.id,

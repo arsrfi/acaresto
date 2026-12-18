@@ -133,6 +133,7 @@ class DatabaseService {
       }
 
       await _seedCoaAndDefaults(db);
+      await _seedRestaurantTables(db);
       if (seedSampleData) {
         await _seedInitialStoreData(db);
       }
@@ -160,6 +161,13 @@ class DatabaseService {
     final colNames = cols.map((c) => c['name'] as String).toSet();
     if (!colNames.contains('is_active') ||
         !colNames.contains('permissions_json')) {
+      await _upgradeSchema(db);
+      return;
+    }
+    final tblCheck = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='kitchen_orders'",
+    );
+    if (tblCheck.isEmpty) {
       await _upgradeSchema(db);
     }
   }
@@ -204,6 +212,7 @@ class DatabaseService {
     await _ensureColumn(db, 'stock_movements', 'warehouse_name', "TEXT NOT NULL DEFAULT 'Gudang Utama'");
     await _ensureColumn(db, 'cash_entries', 'account_name', "TEXT NOT NULL DEFAULT 'Kas Utama'");
     await _ensureColumn(db, 'debts', 'due_date', 'TEXT');
+    await _seedRestaurantTables(db);
     await _seedCoaAndDefaults(db);
   }
 
@@ -608,6 +617,30 @@ class DatabaseService {
         status TEXT NOT NULL,
         created_at TEXT NOT NULL,
         error_message TEXT NOT NULL DEFAULT ''
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS restaurant_tables (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        zone TEXT NOT NULL,
+        capacity INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        guest_count INTEGER NOT NULL DEFAULT 0,
+        active_order_number TEXT
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS kitchen_orders (
+        id TEXT PRIMARY KEY,
+        order_number TEXT NOT NULL,
+        table_name TEXT NOT NULL,
+        order_type TEXT NOT NULL,
+        items_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL
       )
     ''');
   }
@@ -3069,6 +3102,131 @@ class DatabaseService {
           'error_message': item.errorMessage,
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } finally {
+      await db.close();
+    }
+  }
+
+  Future<void> _seedRestaurantTables(Database db) async {
+    final cnt = (await db.rawQuery('SELECT COUNT(*) AS c FROM restaurant_tables')).first['c'] as int? ?? 0;
+    if (cnt > 0) return;
+    final tables = [
+      ('t1', 'Meja 01', 'Indoor', 2, 'Tersedia'),
+      ('t2', 'Meja 02', 'Indoor', 4, 'Tersedia'),
+      ('t3', 'Meja 03', 'Indoor', 4, 'Tersedia'),
+      ('t4', 'Meja 04', 'Indoor', 6, 'Tersedia'),
+      ('t5', 'Meja 05', 'Indoor', 2, 'Tersedia'),
+      ('t6', 'Meja 06', 'Indoor', 4, 'Tersedia'),
+      ('t7', 'Patio 01', 'Outdoor Patio', 4, 'Tersedia'),
+      ('t8', 'Patio 02', 'Outdoor Patio', 4, 'Tersedia'),
+      ('t9', 'VIP Anggrek', 'VIP Room', 8, 'Tersedia'),
+      ('t10', 'VIP Cendana', 'VIP Room', 10, 'Tersedia'),
+    ];
+    for (final t in tables) {
+      await db.insert('restaurant_tables', {
+        'id': t.$1,
+        'name': t.$2,
+        'zone': t.$3,
+        'capacity': t.$4,
+        'status': t.$5,
+        'guest_count': 0,
+        'active_order_number': null,
+      });
+    }
+  }
+
+  Future<List<RestaurantTableRecord>> loadRestaurantTables(String dbName) async {
+    final db = await _openDb(dbName);
+    try {
+      final rows = await db.query('restaurant_tables', orderBy: 'id ASC');
+      return rows
+          .map((r) => RestaurantTableRecord(
+                id: r['id'] as String,
+                name: r['name'] as String,
+                zone: r['zone'] as String,
+                capacity: r['capacity'] as int,
+                status: r['status'] as String,
+                guestCount: r['guest_count'] as int? ?? 0,
+                activeOrderNumber: r['active_order_number'] as String?,
+              ))
+          .toList();
+    } finally {
+      await db.close();
+    }
+  }
+
+  Future<void> saveRestaurantTable(
+      String dbName, RestaurantTableRecord table) async {
+    final db = await _openDb(dbName);
+    try {
+      await db.insert(
+        'restaurant_tables',
+        {
+          'id': table.id,
+          'name': table.name,
+          'zone': table.zone,
+          'capacity': table.capacity,
+          'status': table.status,
+          'guest_count': table.guestCount,
+          'active_order_number': table.activeOrderNumber,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } finally {
+      await db.close();
+    }
+  }
+
+  Future<List<KitchenTicket>> loadKitchenTickets(String dbName) async {
+    final db = await _openDb(dbName);
+    try {
+      final rows = await db.query('kitchen_orders', orderBy: 'created_at DESC');
+      return rows
+          .map((r) => KitchenTicket(
+                id: r['id'] as String,
+                orderNumber: r['order_number'] as String,
+                tableName: r['table_name'] as String,
+                orderType: r['order_type'] as String,
+                items: decodeSaleItems(r['items_json'] as String),
+                status: r['status'] as String,
+                createdAt: DateTime.parse(r['created_at'] as String),
+              ))
+          .toList();
+    } finally {
+      await db.close();
+    }
+  }
+
+  Future<void> insertKitchenTicket(String dbName, KitchenTicket ticket) async {
+    final db = await _openDb(dbName);
+    try {
+      await db.insert('kitchen_orders', {
+        'id': ticket.id,
+        'order_number': ticket.orderNumber,
+        'table_name': ticket.tableName,
+        'order_type': ticket.orderType,
+        'items_json': encodeSaleItems(ticket.items),
+        'status': ticket.status,
+        'created_at': ticket.createdAt.toIso8601String(),
+      });
+    } finally {
+      await db.close();
+    }
+  }
+
+  Future<void> updateKitchenTicketStatus(
+    String dbName,
+    String ticketId,
+    String status,
+  ) async {
+    final db = await _openDb(dbName);
+    try {
+      await db.update(
+        'kitchen_orders',
+        {'status': status},
+        where: 'id = ?',
+        whereArgs: [ticketId],
       );
     } finally {
       await db.close();
