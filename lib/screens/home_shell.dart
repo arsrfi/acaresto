@@ -5,6 +5,7 @@ import '../widgets/cart_panel.dart';
 import 'analytics_screen.dart';
 import 'kitchen_screen.dart';
 import 'menu_pos_screen.dart';
+import 'settings_screen.dart';
 import 'tables_screen.dart';
 
 class HomeShell extends StatelessWidget {
@@ -22,25 +23,43 @@ class HomeShell extends StatelessWidget {
         final isTabletOrDesktop = width >= 700;
 
         final screens = [
-          MenuPosScreen(controller: controller),
-          TablesScreen(controller: controller),
-          KitchenScreen(controller: controller),
-          AnalyticsScreen(controller: controller),
+          MenuPosScreen(key: const ValueKey(0), controller: controller),
+          TablesScreen(key: const ValueKey(1), controller: controller),
+          KitchenScreen(key: const ValueKey(2), controller: controller),
+          AnalyticsScreen(key: const ValueKey(3), controller: controller),
+          SettingsScreen(key: const ValueKey(4), controller: controller),
         ];
 
         final activeKitchen = controller.activeKitchenOrdersCount;
+        final profile = controller.companyProfile;
+
+        final mainBody = AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, animation) {
+            return FadeTransition(
+              opacity: animation,
+              child: child,
+            );
+          },
+          child: screens[controller.selectedNavIndex],
+        );
 
         if (!isTabletOrDesktop) {
-          // Mobile / Compact Layout
           return Scaffold(
             appBar: AppBar(
               title: Row(
                 children: [
-                  _brandBadge(),
+                  _brandBadge(profile.brandColor, profile.logoIcon),
                   const SizedBox(width: 10),
-                  const Text(
-                    'AcaResto',
-                    style: TextStyle(fontWeight: FontWeight.w900),
+                  Expanded(
+                    child: Text(
+                      profile.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w900),
+                    ),
                   ),
                 ],
               ),
@@ -68,7 +87,7 @@ class HomeShell extends StatelessWidget {
             ),
             body: Stack(
               children: [
-                screens[controller.selectedNavIndex],
+                mainBody,
                 if (controller.selectedNavIndex == 0 &&
                     controller.totalCartItems > 0)
                   Positioned(
@@ -103,6 +122,10 @@ class HomeShell extends StatelessWidget {
                   icon: Icon(Icons.analytics_rounded),
                   label: 'Laporan',
                 ),
+                const NavigationDestination(
+                  icon: Icon(Icons.settings_rounded),
+                  label: 'Atur',
+                ),
               ],
             ),
           );
@@ -113,9 +136,8 @@ class HomeShell extends StatelessWidget {
         return Scaffold(
           body: Row(
             children: [
-              // Side Navigation Rail
               Container(
-                width: 84,
+                width: 88,
                 decoration: BoxDecoration(
                   color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
                   border: Border(
@@ -124,15 +146,19 @@ class HomeShell extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
-                    const SizedBox(height: 18),
-                    _brandBadge(),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'AcaResto',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.2,
+                    const SizedBox(height: 20),
+                    _brandBadge(profile.brandColor, profile.logoIcon),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        profile.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 20),
@@ -143,11 +169,11 @@ class HomeShell extends StatelessWidget {
                         onDestinationSelected: controller.setNavIndex,
                         labelType: NavigationRailLabelType.all,
                         indicatorColor:
-                            AppTheme.primary.withValues(alpha: 0.18),
+                            profile.brandColor.withValues(alpha: 0.16),
                         selectedIconTheme:
-                            const IconThemeData(color: AppTheme.primary),
-                        selectedLabelTextStyle: const TextStyle(
-                          color: AppTheme.primary,
+                            IconThemeData(color: profile.brandColor),
+                        selectedLabelTextStyle: TextStyle(
+                          color: profile.brandColor,
                           fontWeight: FontWeight.w800,
                           fontSize: 11,
                         ),
@@ -171,6 +197,10 @@ class HomeShell extends StatelessWidget {
                           const NavigationRailDestination(
                             icon: Icon(Icons.analytics_rounded),
                             label: Text('Laporan'),
+                          ),
+                          const NavigationRailDestination(
+                            icon: Icon(Icons.settings_rounded),
+                            label: Text('Atur'),
                           ),
                         ],
                       ),
@@ -204,15 +234,11 @@ class HomeShell extends StatelessWidget {
                 ),
               ),
 
-              // Main Content Area
-              Expanded(
-                child: screens[controller.selectedNavIndex],
-              ),
+              Expanded(child: mainBody),
 
-              // Persistent Right Cart Panel on Wide Desktop when on Menu POS
               if (isDesktopWide && controller.selectedNavIndex == 0)
                 SizedBox(
-                  width: 345,
+                  width: 350,
                   child: CartPanel(controller: controller),
                 ),
             ],
@@ -222,20 +248,16 @@ class HomeShell extends StatelessWidget {
     );
   }
 
-  Widget _brandBadge() {
+  Widget _brandBadge(Color color, IconData icon) {
     return Container(
-      width: 40,
-      height: 40,
+      width: 42,
+      height: 42,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppTheme.primary, AppTheme.accentGold],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(12),
+        color: color,
+        borderRadius: BorderRadius.circular(13),
       ),
-      child: const Icon(
-        Icons.restaurant_rounded,
+      child: Icon(
+        icon,
         color: Colors.white,
         size: 22,
       ),

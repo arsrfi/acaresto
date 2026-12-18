@@ -1,15 +1,33 @@
 import 'package:material_ui/material_ui.dart';
 import '../data/sample_data.dart';
+import '../models/company_profile.dart';
 import '../models/restaurant_models.dart';
+import '../services/database_service.dart';
 
 class RestaurantController extends ChangeNotifier {
-  RestaurantController() {
+  RestaurantController({
+    DatabaseService? databaseService,
+    bool skipInitialLoad = false,
+  }) : _db = databaseService ?? DatabaseService() {
     _tables = SampleData.initialTables();
     _orders = SampleData.initialOrders();
+    if (!skipInitialLoad) {
+      initialize();
+    }
   }
+
+  final DatabaseService _db;
 
   ThemeMode _themeMode = ThemeMode.dark;
   int _selectedNavIndex = 0;
+
+  // Auth & Multi-database state
+  bool _isLoading = true;
+  bool _isAuthenticated = false;
+  List<String> _availableDatabases = ['database1.db'];
+  String _activeDatabase = 'database1.db';
+  String _currentUsername = 'admin';
+  CompanyProfile _companyProfile = CompanyProfile.defaultProfile;
 
   // Menu & filter state
   MenuCategory _selectedCategory = MenuCategory.all;
@@ -31,6 +49,14 @@ class RestaurantController extends ChangeNotifier {
   ThemeMode get themeMode => _themeMode;
   bool get isDarkMode => _themeMode == ThemeMode.dark;
   int get selectedNavIndex => _selectedNavIndex;
+
+  bool get isLoading => _isLoading;
+  bool get isAuthenticated => _isAuthenticated;
+  List<String> get availableDatabases => List.unmodifiable(_availableDatabases);
+  String get activeDatabase => _activeDatabase;
+  String get currentUsername => _currentUsername;
+  CompanyProfile get companyProfile => _companyProfile;
+
   MenuCategory get selectedCategory => _selectedCategory;
   String get searchQuery => _searchQuery;
   String? get selectedTagFilter => _selectedTagFilter;
@@ -40,6 +66,92 @@ class RestaurantController extends ChangeNotifier {
   String get promoCode => _promoCode;
   List<RestaurantTable> get tables => List.unmodifiable(_tables);
   List<KitchenOrder> get orders => List.unmodifiable(_orders);
+
+  Future<void> initialize() async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      _availableDatabases = await _db.listDatabases();
+      if (!_availableDatabases.contains(_activeDatabase)) {
+        _activeDatabase = _availableDatabases.first;
+      }
+      _companyProfile = await _db.loadCompanyProfile(_activeDatabase);
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> selectDatabaseForLogin(String dbName) async {
+    _activeDatabase = dbName;
+    _companyProfile = await _db.loadCompanyProfile(dbName);
+    notifyListeners();
+  }
+
+  Future<bool> login({
+    required String dbName,
+    required String username,
+    required String password,
+  }) async {
+    final ok = await _db.authenticate(dbName, username, password);
+    if (!ok) return false;
+
+    _activeDatabase = dbName;
+    _currentUsername = username.trim();
+    _companyProfile = await _db.loadCompanyProfile(dbName);
+    _tables = await _db.loadTables(dbName);
+    _orders = await _db.loadOrders(dbName);
+    _orderCounter = 1044 + _orders.length;
+    _cart.clear();
+    _promoCode = '';
+    _selectedNavIndex = 0;
+    _isAuthenticated = true;
+    notifyListeners();
+    return true;
+  }
+
+  void logout() {
+    _isAuthenticated = false;
+    _cart.clear();
+    _promoCode = '';
+    notifyListeners();
+  }
+
+  Future<String> createNewDatabase({
+    required String dbName,
+    required CompanyProfile profile,
+  }) async {
+    final createdName = await _db.createDatabase(
+      dbName,
+      profile,
+      seedSampleOrders: false,
+    );
+    _availableDatabases = await _db.listDatabases();
+    _activeDatabase = createdName;
+    _companyProfile = profile;
+    notifyListeners();
+    return createdName;
+  }
+
+  Future<void> updateCompanyProfile(CompanyProfile profile) async {
+    _companyProfile = profile;
+    await _db.saveCompanyProfile(_activeDatabase, profile);
+    notifyListeners();
+  }
+
+  Future<void> updateCredentials({
+    required String newUsername,
+    required String newPassword,
+  }) async {
+    await _db.updateCredentials(
+      dbName: _activeDatabase,
+      currentUsername: _currentUsername,
+      newUsername: newUsername,
+      newPassword: newPassword,
+    );
+    _currentUsername = newUsername.trim();
+    notifyListeners();
+  }
 
   int get totalCartItems => _cart.fold<int>(0, (sum, item) => sum + item.quantity);
 
@@ -51,9 +163,9 @@ class RestaurantController extends ChangeNotifier {
 
   int get taxableAmount => (subtotal - discountAmount).clamp(0, subtotal);
 
-  int get taxAmount => (taxableAmount * 0.10).round(); // PB1 10%
+  int get taxAmount => (taxableAmount * 0.10).round();
 
-  int get serviceChargeAmount => (taxableAmount * 0.05).round(); // Service 5%
+  int get serviceChargeAmount => (taxableAmount * 0.05).round();
 
   int get grandTotal => taxableAmount + taxAmount + serviceChargeAmount;
 
@@ -104,6 +216,11 @@ class RestaurantController extends ChangeNotifier {
   void toggleTheme() {
     _themeMode =
         _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    notifyListeners();
+  }
+
+  void setThemeMode(ThemeMode mode) {
+    _themeMode = mode;
     notifyListeners();
   }
 
@@ -219,7 +336,7 @@ class RestaurantController extends ChangeNotifier {
     notifyListeners();
   }
 
-  KitchenOrder placeOrder({required String paymentMethod}) {
+  Future<KitchenOrder> placeOrder({required String paymentMethod}) async {
     final orderNumber = '#ORD-${_orderCounter++}';
     final tableName = _orderType == OrderType.dineIn
         ? selectedTable.name
@@ -256,6 +373,7 @@ class RestaurantController extends ChangeNotifier {
     );
 
     _orders.insert(0, order);
+    await _db.insertOrder(_activeDatabase, order);
 
     if (_orderType == OrderType.dineIn) {
       final tableIdx = _tables.indexWhere((t) => t.id == _selectedTableId);
@@ -264,6 +382,7 @@ class RestaurantController extends ChangeNotifier {
         _tables[tableIdx].guestCount =
             _tables[tableIdx].guestCount == 0 ? 2 : _tables[tableIdx].guestCount;
         _tables[tableIdx].activeOrderNumber = orderNumber;
+        await _db.saveTable(_activeDatabase, _tables[tableIdx]);
       }
     }
 
@@ -273,7 +392,11 @@ class RestaurantController extends ChangeNotifier {
     return order;
   }
 
-  void updateTableStatus(String tableId, TableStatus status, {int? guests}) {
+  Future<void> updateTableStatus(
+    String tableId,
+    TableStatus status, {
+    int? guests,
+  }) async {
     final idx = _tables.indexWhere((t) => t.id == tableId);
     if (idx >= 0) {
       _tables[idx].status = status;
@@ -283,11 +406,12 @@ class RestaurantController extends ChangeNotifier {
       } else if (guests != null) {
         _tables[idx].guestCount = guests;
       }
+      await _db.saveTable(_activeDatabase, _tables[idx]);
       notifyListeners();
     }
   }
 
-  void advanceKitchenOrder(String orderId) {
+  Future<void> advanceKitchenOrder(String orderId) async {
     final idx = _orders.indexWhere((o) => o.id == orderId);
     if (idx < 0) return;
 
@@ -299,7 +423,6 @@ class RestaurantController extends ChangeNotifier {
         _orders[idx].status = KitchenStatus.ready;
       case KitchenStatus.ready:
         _orders[idx].status = KitchenStatus.completed;
-        // Free matching table if it was occupied by this order
         final tableIdx = _tables.indexWhere(
           (t) => t.activeOrderNumber == _orders[idx].orderNumber,
         );
@@ -307,10 +430,16 @@ class RestaurantController extends ChangeNotifier {
           _tables[tableIdx].status = TableStatus.cleaning;
           _tables[tableIdx].activeOrderNumber = null;
           _tables[tableIdx].guestCount = 0;
+          await _db.saveTable(_activeDatabase, _tables[tableIdx]);
         }
       case KitchenStatus.completed:
         break;
     }
+    await _db.updateOrderStatus(
+      _activeDatabase,
+      _orders[idx].id,
+      _orders[idx].status,
+    );
     notifyListeners();
   }
 }

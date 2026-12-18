@@ -39,3 +39,4 @@ jobs:
           name: acaresto-windows-exe
           path: build/windows/x64/runner/Release/
           retention-days: 30
+

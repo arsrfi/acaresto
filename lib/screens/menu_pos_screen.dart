@@ -69,14 +69,14 @@ class MenuPosScreen extends StatelessWidget {
           ),
         ),
 
-        // Category Chips
+        // Category Chips (clean text-only pills with breathing room)
         SizedBox(
-          height: 46,
+          height: 44,
           child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             scrollDirection: Axis.horizontal,
             itemCount: MenuCategory.values.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
             itemBuilder: (context, index) {
               final category = MenuCategory.values[index];
               final selected = controller.selectedCategory == category;
@@ -85,11 +85,6 @@ class MenuPosScreen extends StatelessWidget {
               return FilterChip(
                 selected: selected,
                 showCheckmark: false,
-                avatar: Icon(
-                  category.icon,
-                  size: 16,
-                  color: selected ? Colors.white : AppTheme.primary,
-                ),
                 label: Text('${category.label} ($count)'),
                 selectedColor: AppTheme.primary,
                 labelStyle: TextStyle(
@@ -108,7 +103,7 @@ class MenuPosScreen extends StatelessWidget {
 
         // Quick Tag Filter Row
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -179,12 +174,12 @@ class MenuPosScreen extends StatelessWidget {
                   ),
                 )
               : GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  padding: const EdgeInsets.fromLTRB(24, 10, 24, 28),
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 270,
-                    mainAxisExtent: 278,
-                    crossAxisSpacing: 14,
-                    mainAxisSpacing: 14,
+                    maxCrossAxisExtent: 280,
+                    mainAxisExtent: 268,
+                    crossAxisSpacing: 18,
+                    mainAxisSpacing: 18,
                   ),
                   itemCount: items.length,
                   itemBuilder: (context, index) {
