@@ -1,7 +1,9 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
-import '../data/sample_data.dart';
+
 import '../models/company_profile.dart';
-import '../models/restaurant_models.dart';
+import '../models/store_models.dart';
 import '../services/database_service.dart';
 
 class RestaurantController extends ChangeNotifier {
@@ -9,8 +11,6 @@ class RestaurantController extends ChangeNotifier {
     DatabaseService? databaseService,
     bool skipInitialLoad = false,
   }) : _db = databaseService ?? DatabaseService() {
-    _tables = SampleData.initialTables();
-    _orders = SampleData.initialOrders();
     if (!skipInitialLoad) {
       initialize();
     }
@@ -26,24 +26,32 @@ class RestaurantController extends ChangeNotifier {
   bool _isAuthenticated = false;
   List<String> _availableDatabases = ['database1.db'];
   String _activeDatabase = 'database1.db';
-  String _currentUsername = 'admin';
+  AppUser? _currentUser;
   CompanyProfile _companyProfile = CompanyProfile.defaultProfile;
 
-  // Menu & filter state
-  MenuCategory _selectedCategory = MenuCategory.all;
-  String _searchQuery = '';
-  String? _selectedTagFilter;
+  // Store Data (per-database)
+  List<StoreCategory> _categories = [];
+  List<Product> _products = [];
+  List<Customer> _customers = [];
+  List<Supplier> _suppliers = [];
+  List<SaleTransaction> _sales = [];
+  List<HeldTransaction> _heldTransactions = [];
+  List<PurchaseOrder> _purchases = [];
+  List<ReturnRecord> _returns = [];
+  List<StockMovement> _stockMovements = [];
+  List<CashEntry> _cashEntries = [];
+  List<DebtRecord> _debts = [];
+  List<CashierShift> _shifts = [];
+  List<AppUser> _users = [];
+  List<AuditLog> _auditLogs = [];
 
-  // Cart & Order state
-  final List<CartItem> _cart = [];
-  OrderType _orderType = OrderType.dineIn;
-  String _selectedTableId = 't2';
-  String _promoCode = '';
-  int _orderCounter = 1044;
-
-  // Tables & Kitchen
-  late List<RestaurantTable> _tables;
-  late List<KitchenOrder> _orders;
+  // POS Cart State
+  final List<PosCartLine> _posCart = [];
+  String? _selectedCategoryId;
+  String _posSearchQuery = '';
+  String? _selectedCustomerId;
+  double _discountPercent = 0;
+  double _taxPercent = 10;
 
   // Getters
   ThemeMode get themeMode => _themeMode;
@@ -54,19 +62,140 @@ class RestaurantController extends ChangeNotifier {
   bool get isAuthenticated => _isAuthenticated;
   List<String> get availableDatabases => List.unmodifiable(_availableDatabases);
   String get activeDatabase => _activeDatabase;
-  String get currentUsername => _currentUsername;
+  AppUser? get currentUser => _currentUser;
+  String get currentUsername => _currentUser?.username ?? 'admin';
+  UserPermissions get permissions =>
+      _currentUser?.permissions ?? UserPermissions.adminAll;
   CompanyProfile get companyProfile => _companyProfile;
 
-  MenuCategory get selectedCategory => _selectedCategory;
-  String get searchQuery => _searchQuery;
-  String? get selectedTagFilter => _selectedTagFilter;
-  List<CartItem> get cart => List.unmodifiable(_cart);
-  OrderType get orderType => _orderType;
-  String get selectedTableId => _selectedTableId;
-  String get promoCode => _promoCode;
-  List<RestaurantTable> get tables => List.unmodifiable(_tables);
-  List<KitchenOrder> get orders => List.unmodifiable(_orders);
+  List<StoreCategory> get categories => List.unmodifiable(_categories);
+  List<Product> get products => List.unmodifiable(_products);
+  List<Customer> get customers => List.unmodifiable(_customers);
+  List<Supplier> get suppliers => List.unmodifiable(_suppliers);
+  List<SaleTransaction> get sales => List.unmodifiable(_sales);
+  List<HeldTransaction> get heldTransactions =>
+      List.unmodifiable(_heldTransactions);
+  List<PurchaseOrder> get purchases => List.unmodifiable(_purchases);
+  List<ReturnRecord> get returns => List.unmodifiable(_returns);
+  List<StockMovement> get stockMovements => List.unmodifiable(_stockMovements);
+  List<CashEntry> get cashEntries => List.unmodifiable(_cashEntries);
+  List<DebtRecord> get debts => List.unmodifiable(_debts);
+  List<CashierShift> get shifts => List.unmodifiable(_shifts);
+  List<AppUser> get users => List.unmodifiable(_users);
+  List<AuditLog> get auditLogs => List.unmodifiable(_auditLogs);
 
+  CashierShift? get activeShift {
+    for (final s in _shifts) {
+      if (s.status == 'open') return s;
+    }
+    return null;
+  }
+
+  // POS Getters
+  List<PosCartLine> get posCart => List.unmodifiable(_posCart);
+  String? get selectedCategoryId => _selectedCategoryId;
+  String get posSearchQuery => _posSearchQuery;
+  String? get selectedCustomerId => _selectedCustomerId;
+  double get discountPercent => _discountPercent;
+  double get taxPercent => _taxPercent;
+
+  Customer? get selectedCustomer {
+    if (_selectedCustomerId == null) {
+      return _customers.isNotEmpty ? _customers.first : null;
+    }
+    return _customers.firstWhere(
+      (c) => c.id == _selectedCustomerId,
+      orElse: () => _customers.first,
+    );
+  }
+
+  List<Product> get filteredPosProducts {
+    final q = _posSearchQuery.trim().toLowerCase();
+    return _products.where((p) {
+      if (!p.isActive) return false;
+      final matchesCat =
+          _selectedCategoryId == null || p.categoryId == _selectedCategoryId;
+      final matchesQ = q.isEmpty ||
+          p.name.toLowerCase().contains(q) ||
+          p.sku.toLowerCase().contains(q) ||
+          p.barcode.toLowerCase().contains(q);
+      return matchesCat && matchesQ;
+    }).toList();
+  }
+
+  int get posTotalItems =>
+      _posCart.fold<int>(0, (sum, line) => sum + line.quantity);
+
+  int get posSubtotal =>
+      _posCart.fold<int>(0, (sum, line) => sum + line.lineSubtotal);
+
+  int get posDiscountAmount => (posSubtotal * (_discountPercent / 100)).round();
+
+  int get posTaxable => (posSubtotal - posDiscountAmount).clamp(0, posSubtotal);
+
+  int get posTaxAmount => (posTaxable * (_taxPercent / 100)).round();
+
+  int get posGrandTotal => posTaxable + posTaxAmount;
+
+  // Dashboard & Report KPIs (calculated from real SQLite data)
+  List<SaleTransaction> get completedSales =>
+      _sales.where((s) => s.status == 'completed').toList();
+
+  int get todayRevenue {
+    final now = DateTime.now();
+    return completedSales
+        .where((s) =>
+            s.createdAt.year == now.year &&
+            s.createdAt.month == now.month &&
+            s.createdAt.day == now.day)
+        .fold<int>(0, (sum, s) => sum + s.totalAmount);
+  }
+
+  int get todayTransactionsCount {
+    final now = DateTime.now();
+    return completedSales
+        .where((s) =>
+            s.createdAt.year == now.year &&
+            s.createdAt.month == now.month &&
+            s.createdAt.day == now.day)
+        .length;
+  }
+
+  int get totalInventoryAssetValue => _products.fold<int>(
+        0,
+        (sum, p) => sum + (p.buyPrice * p.stock.clamp(0, 999999)),
+      );
+
+  List<Product> get lowStockProducts =>
+      _products.where((p) => p.isLowStock).toList();
+
+  int get totalReceivables => _debts
+      .where((d) => d.type == 'Piutang' && d.status != 'Lunas')
+      .fold<int>(0, (sum, d) => sum + d.remaining);
+
+  int get totalPayables => _debts
+      .where((d) => d.type == 'Hutang' && d.status != 'Lunas')
+      .fold<int>(0, (sum, d) => sum + d.remaining);
+
+  int get totalCashIn => _cashEntries
+      .where((e) => e.type == 'Masuk')
+      .fold<int>(0, (sum, e) => sum + e.amount);
+
+  int get totalCashOut => _cashEntries
+      .where((e) => e.type == 'Keluar')
+      .fold<int>(0, (sum, e) => sum + e.amount);
+
+  int get netCashBalance => totalCashIn - totalCashOut;
+
+  int get totalGrossSales =>
+      completedSales.fold<int>(0, (sum, s) => sum + s.totalAmount);
+
+  int get totalCogs =>
+      completedSales.fold<int>(0, (sum, s) => sum + s.totalCogs);
+
+  int get totalGrossProfit => totalGrossSales - totalCogs;
+
+  // --- Lifecycle ---
   Future<void> initialize() async {
     _isLoading = true;
     notifyListeners();
@@ -93,18 +222,13 @@ class RestaurantController extends ChangeNotifier {
     required String username,
     required String password,
   }) async {
-    final ok = await _db.authenticate(dbName, username, password);
-    if (!ok) return false;
+    final user = await _db.authenticate(dbName, username, password);
+    if (user == null) return false;
 
     _activeDatabase = dbName;
-    _currentUsername = username.trim();
-    _companyProfile = await _db.loadCompanyProfile(dbName);
-    _tables = await _db.loadTables(dbName);
-    _orders = await _db.loadOrders(dbName);
-    _orderCounter = 1044 + _orders.length;
-    _cart.clear();
-    _promoCode = '';
+    _currentUser = user;
     _selectedNavIndex = 0;
+    await reloadAllData();
     _isAuthenticated = true;
     notifyListeners();
     return true;
@@ -112,8 +236,30 @@ class RestaurantController extends ChangeNotifier {
 
   void logout() {
     _isAuthenticated = false;
-    _cart.clear();
-    _promoCode = '';
+    _currentUser = null;
+    _posCart.clear();
+    notifyListeners();
+  }
+
+  Future<void> reloadAllData() async {
+    _companyProfile = await _db.loadCompanyProfile(_activeDatabase);
+    _categories = await _db.loadCategories(_activeDatabase);
+    _products = await _db.loadProducts(_activeDatabase);
+    _customers = await _db.loadCustomers(_activeDatabase);
+    _suppliers = await _db.loadSuppliers(_activeDatabase);
+    _sales = await _db.loadSales(_activeDatabase);
+    _heldTransactions = await _db.loadHeldTransactions(_activeDatabase);
+    _purchases = await _db.loadPurchases(_activeDatabase);
+    _returns = await _db.loadReturns(_activeDatabase);
+    _stockMovements = await _db.loadStockMovements(_activeDatabase);
+    _cashEntries = await _db.loadCashEntries(_activeDatabase);
+    _debts = await _db.loadDebts(_activeDatabase);
+    _shifts = await _db.loadShifts(_activeDatabase);
+    _users = await _db.loadUsers(_activeDatabase);
+    _auditLogs = await _db.loadAuditLogs(_activeDatabase);
+    if (_customers.isNotEmpty && _selectedCustomerId == null) {
+      _selectedCustomerId = _customers.first.id;
+    }
     notifyListeners();
   }
 
@@ -121,16 +267,404 @@ class RestaurantController extends ChangeNotifier {
     required String dbName,
     required CompanyProfile profile,
   }) async {
-    final createdName = await _db.createDatabase(
+    final created = await _db.createDatabase(
       dbName,
       profile,
-      seedSampleOrders: false,
+      seedSampleData: true,
     );
     _availableDatabases = await _db.listDatabases();
-    _activeDatabase = createdName;
+    _activeDatabase = created;
     _companyProfile = profile;
     notifyListeners();
-    return createdName;
+    return created;
+  }
+
+  // --- Theme & Navigation ---
+  void toggleTheme() {
+    _themeMode =
+        _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    notifyListeners();
+  }
+
+  void setNavIndex(int index) {
+    _selectedNavIndex = index;
+    notifyListeners();
+  }
+
+  // --- POS Actions ---
+  void setCategoryFilter(String? categoryId) {
+    _selectedCategoryId = categoryId;
+    notifyListeners();
+  }
+
+  void setPosSearchQuery(String q) {
+    _posSearchQuery = q;
+    notifyListeners();
+  }
+
+  void setSelectedCustomer(String? customerId) {
+    _selectedCustomerId = customerId;
+    notifyListeners();
+  }
+
+  void setDiscountPercent(double pct) {
+    _discountPercent = pct.clamp(0, 100);
+    notifyListeners();
+  }
+
+  void setTaxPercent(double pct) {
+    _taxPercent = pct.clamp(0, 100);
+    notifyListeners();
+  }
+
+  String? addToPosCart(Product product, {int qty = 1}) {
+    final existingIdx =
+        _posCart.indexWhere((line) => line.product.id == product.id);
+    final currentQty = existingIdx >= 0 ? _posCart[existingIdx].quantity : 0;
+    final nextQty = currentQty + qty;
+
+    if (nextQty > product.stock && !permissions.allowNegativeStock) {
+      return 'Stok ${product.name} tidak mencukupi (tersedia: ${product.stock}).';
+    }
+
+    if (existingIdx >= 0) {
+      _posCart[existingIdx].quantity = nextQty;
+    } else {
+      _posCart.add(PosCartLine(product: product, quantity: qty));
+    }
+    notifyListeners();
+    return null;
+  }
+
+  String? scanBarcodeAndAdd(String barcode) {
+    final code = barcode.trim().toLowerCase();
+    if (code.isEmpty) return 'Masukkan barcode atau SKU.';
+    final match = _products.where(
+      (p) =>
+          p.isActive &&
+          (p.barcode.toLowerCase() == code || p.sku.toLowerCase() == code),
+    );
+    if (match.isEmpty) {
+      return 'Barcode "$barcode" tidak ditemukan.';
+    }
+    return addToPosCart(match.first);
+  }
+
+  String? updatePosCartQty(String productId, int newQty) {
+    final idx = _posCart.indexWhere((l) => l.product.id == productId);
+    if (idx < 0) return null;
+    if (newQty <= 0) {
+      _posCart.removeAt(idx);
+      notifyListeners();
+      return null;
+    }
+    final stock = _posCart[idx].product.stock;
+    if (newQty > stock && !permissions.allowNegativeStock) {
+      return 'Maksimal stok tersedia: $stock';
+    }
+    _posCart[idx].quantity = newQty;
+    notifyListeners();
+    return null;
+  }
+
+  void clearPosCart() {
+    _posCart.clear();
+    _discountPercent = 0;
+    notifyListeners();
+  }
+
+  Future<void> holdCurrentCart(String label) async {
+    if (_posCart.isEmpty) return;
+    final cust = selectedCustomer;
+    final held = HeldTransaction(
+      id: 'hold_${DateTime.now().microsecondsSinceEpoch}',
+      label: label.trim().isEmpty ? 'Tertunda' : label.trim(),
+      customerId: cust?.id,
+      customerName: cust?.name ?? 'Pelanggan Umum',
+      items: _posCart
+          .map((l) => SaleItemRecord(
+                productId: l.product.id,
+                productName: l.product.name,
+                barcode: l.product.barcode,
+                quantity: l.quantity,
+                buyPrice: l.product.buyPrice,
+                sellPrice: l.product.sellPrice,
+                discount: l.itemDiscount,
+              ))
+          .toList(),
+      discountPercent: _discountPercent,
+      createdAt: DateTime.now(),
+    );
+    await _db.saveHeldTransaction(_activeDatabase, held);
+    clearPosCart();
+    await reloadAllData();
+  }
+
+  Future<void> resumeHeldTransaction(HeldTransaction held) async {
+    _posCart.clear();
+    for (final item in held.items) {
+      final prod = _products.where((p) => p.id == item.productId);
+      if (prod.isNotEmpty) {
+        _posCart.add(
+          PosCartLine(
+            product: prod.first,
+            quantity: item.quantity,
+            itemDiscount: item.discount,
+          ),
+        );
+      }
+    }
+    _selectedCustomerId = held.customerId;
+    _discountPercent = held.discountPercent;
+    await _db.deleteHeldTransaction(_activeDatabase, held.id);
+    await reloadAllData();
+  }
+
+  Future<SaleTransaction> checkoutPos({
+    required int cashPaid,
+    required int nonCashPaid,
+    required String nonCashMethod,
+    required String paymentType,
+    String notes = '',
+  }) async {
+    if (_posCart.isEmpty) {
+      throw StateError('Keranjang POS masih kosong.');
+    }
+
+    final now = DateTime.now();
+    final dateTag =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final seq = (_sales.length + 1).toString().padLeft(4, '0');
+    final invoiceNumber = 'INV-$dateTag-$seq';
+
+    final totalPaid = cashPaid + nonCashPaid;
+    final changeAmount =
+        totalPaid > posGrandTotal ? totalPaid - posGrandTotal : 0;
+
+    final cust = selectedCustomer;
+    final sale = SaleTransaction(
+      id: 'sale_${now.microsecondsSinceEpoch}',
+      invoiceNumber: invoiceNumber,
+      createdAt: now,
+      customerId: cust?.id,
+      customerName: cust?.name ?? 'Pelanggan Umum',
+      cashierUsername: currentUsername,
+      shiftId: activeShift?.id,
+      items: _posCart
+          .map((l) => SaleItemRecord(
+                productId: l.product.id,
+                productName: l.product.name,
+                barcode: l.product.barcode,
+                quantity: l.quantity,
+                buyPrice: l.product.buyPrice,
+                sellPrice: l.product.sellPrice,
+                discount: l.itemDiscount,
+              ))
+          .toList(),
+      subtotal: posSubtotal,
+      discountAmount: posDiscountAmount,
+      taxAmount: posTaxAmount,
+      totalAmount: posGrandTotal,
+      cashPaid: cashPaid,
+      nonCashPaid: nonCashPaid,
+      nonCashMethod: nonCashMethod,
+      changeAmount: changeAmount,
+      paymentType: paymentType,
+      status: 'completed',
+      notes: notes,
+    );
+
+    await _db.checkoutSale(
+      dbName: _activeDatabase,
+      sale: sale,
+      allowNegativeStock: permissions.allowNegativeStock,
+    );
+
+    _posCart.clear();
+    _discountPercent = 0;
+    await reloadAllData();
+    return sale;
+  }
+
+  Future<void> voidSaleTransaction({
+    required SaleTransaction sale,
+    required String reason,
+  }) async {
+    if (!permissions.canVoid) {
+      throw StateError('Anda tidak memiliki hak akses pembatalan transaksi.');
+    }
+    await _db.voidSale(
+      dbName: _activeDatabase,
+      sale: sale,
+      actorUsername: currentUsername,
+      reason: reason,
+    );
+    await reloadAllData();
+  }
+
+  // --- Products & Categories ---
+  Future<void> saveCategory(StoreCategory category) async {
+    await _db.saveCategory(_activeDatabase, category);
+    await reloadAllData();
+  }
+
+  Future<void> saveProduct(Product product) async {
+    await _db.saveProduct(_activeDatabase, product, currentUsername);
+    await reloadAllData();
+  }
+
+  Future<void> adjustStock({
+    required Product product,
+    required int quantityChange,
+    required String type,
+    required String note,
+  }) async {
+    await _db.adjustStock(
+      dbName: _activeDatabase,
+      product: product,
+      quantityChange: quantityChange,
+      type: type,
+      note: note,
+      actorUsername: currentUsername,
+    );
+    await reloadAllData();
+  }
+
+  // --- Customers & Suppliers ---
+  Future<void> saveCustomer(Customer customer) async {
+    await _db.saveCustomer(_activeDatabase, customer);
+    await reloadAllData();
+  }
+
+  Future<void> saveSupplier(Supplier supplier) async {
+    await _db.saveSupplier(_activeDatabase, supplier);
+    await reloadAllData();
+  }
+
+  // --- Purchases & Returns ---
+  Future<void> recordPurchase({
+    required Supplier supplier,
+    required List<SaleItemRecord> items,
+    required int paidAmount,
+    String notes = '',
+  }) async {
+    final now = DateTime.now();
+    final total = items.fold<int>(0, (s, i) => s + (i.buyPrice * i.quantity));
+    final seq = (_purchases.length + 1).toString().padLeft(4, '0');
+    final po = PurchaseOrder(
+      id: 'po_${now.microsecondsSinceEpoch}',
+      purchaseNumber: 'PO-${now.year}-$seq',
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      createdAt: now,
+      items: items,
+      totalAmount: total,
+      paidAmount: paidAmount.clamp(0, total),
+      status: paidAmount >= total ? 'Lunas' : 'Hutang',
+      notes: notes,
+    );
+    await _db.recordPurchase(
+      dbName: _activeDatabase,
+      purchase: po,
+      actorUsername: currentUsername,
+    );
+    await reloadAllData();
+  }
+
+  Future<void> recordReturn({
+    required String type,
+    required String referenceNumber,
+    required String partyName,
+    required List<SaleItemRecord> items,
+    required String reason,
+  }) async {
+    final now = DateTime.now();
+    final total = items.fold<int>(
+      0,
+      (s, i) => s + ((type == 'Penjualan' ? i.sellPrice : i.buyPrice) * i.quantity),
+    );
+    final seq = (_returns.length + 1).toString().padLeft(4, '0');
+    final ret = ReturnRecord(
+      id: 'ret_${now.microsecondsSinceEpoch}',
+      returnNumber: 'RET-${now.year}-$seq',
+      type: type,
+      referenceNumber: referenceNumber,
+      partyName: partyName,
+      createdAt: now,
+      items: items,
+      totalAmount: total,
+      reason: reason,
+    );
+    await _db.recordReturn(
+      dbName: _activeDatabase,
+      ret: ret,
+      actorUsername: currentUsername,
+    );
+    await reloadAllData();
+  }
+
+  // --- Cash & Debts ---
+  Future<void> addManualCashEntry({
+    required String type,
+    required String category,
+    required int amount,
+    required String description,
+  }) async {
+    final entry = CashEntry(
+      id: 'ce_${DateTime.now().microsecondsSinceEpoch}',
+      type: type,
+      category: category,
+      amount: amount,
+      description: description,
+      reference: 'MANUAL',
+      createdAt: DateTime.now(),
+      username: currentUsername,
+    );
+    await _db.addManualCashEntry(_activeDatabase, entry);
+    await reloadAllData();
+  }
+
+  Future<void> payDebt(DebtRecord debt, int amount) async {
+    await _db.payDebt(
+      dbName: _activeDatabase,
+      debt: debt,
+      amount: amount,
+      actorUsername: currentUsername,
+    );
+    await reloadAllData();
+  }
+
+  // --- Shifts ---
+  Future<void> openShift(int openingCash) async {
+    await _db.openShift(
+      dbName: _activeDatabase,
+      cashierUsername: currentUsername,
+      openingCash: openingCash,
+    );
+    await reloadAllData();
+  }
+
+  Future<void> closeActiveShift(int actualCash, String notes) async {
+    final shift = activeShift;
+    if (shift == null) return;
+    await _db.closeShift(
+      dbName: _activeDatabase,
+      shift: shift,
+      actualCash: actualCash,
+      notes: notes,
+    );
+    await reloadAllData();
+  }
+
+  // --- Users & Settings & Backup ---
+  Future<void> saveUser(AppUser user, {String? password}) async {
+    await _db.saveUser(
+      dbName: _activeDatabase,
+      user: user,
+      password: password,
+      actorUsername: currentUsername,
+    );
+    await reloadAllData();
   }
 
   Future<void> updateCompanyProfile(CompanyProfile profile) async {
@@ -145,301 +679,19 @@ class RestaurantController extends ChangeNotifier {
   }) async {
     await _db.updateCredentials(
       dbName: _activeDatabase,
-      currentUsername: _currentUsername,
+      currentUsername: currentUsername,
       newUsername: newUsername,
       newPassword: newPassword,
     );
-    _currentUsername = newUsername.trim();
-    notifyListeners();
+    await reloadAllData();
   }
 
-  int get totalCartItems => _cart.fold<int>(0, (sum, item) => sum + item.quantity);
+  Future<String> backupActiveDatabase() => _db.backupDatabase(_activeDatabase);
 
-  int get subtotal => _cart.fold<int>(0, (sum, item) => sum + item.totalPrice);
+  Future<List<File>> listBackups() => _db.listBackups();
 
-  bool get hasValidPromo => _promoCode.trim().toUpperCase() == 'ACARESTO10';
-
-  int get discountAmount => hasValidPromo ? (subtotal * 0.10).round() : 0;
-
-  int get taxableAmount => (subtotal - discountAmount).clamp(0, subtotal);
-
-  int get taxAmount => (taxableAmount * 0.10).round();
-
-  int get serviceChargeAmount => (taxableAmount * 0.05).round();
-
-  int get grandTotal => taxableAmount + taxAmount + serviceChargeAmount;
-
-  RestaurantTable get selectedTable {
-    return _tables.firstWhere(
-      (t) => t.id == _selectedTableId,
-      orElse: () => _tables.first,
-    );
-  }
-
-  List<MenuItem> get filteredMenu {
-    return SampleData.menuItems.where((item) {
-      final matchesCategory = _selectedCategory == MenuCategory.all ||
-          item.category == _selectedCategory;
-      final q = _searchQuery.trim().toLowerCase();
-      final matchesQuery = q.isEmpty ||
-          item.name.toLowerCase().contains(q) ||
-          item.description.toLowerCase().contains(q) ||
-          item.tags.any((t) => t.toLowerCase().contains(q));
-      final matchesTag = _selectedTagFilter == null ||
-          item.tags.contains(_selectedTagFilter);
-      return matchesCategory && matchesQuery && matchesTag;
-    }).toList();
-  }
-
-  int countByCategory(MenuCategory category) {
-    if (category == MenuCategory.all) return SampleData.menuItems.length;
-    return SampleData.menuItems.where((m) => m.category == category).length;
-  }
-
-  int get activeKitchenOrdersCount => _orders
-      .where((o) =>
-          o.status == KitchenStatus.pending ||
-          o.status == KitchenStatus.cooking)
-      .length;
-
-  int get totalDailyRevenue =>
-      _orders.fold<int>(0, (sum, order) => sum + order.total);
-
-  int get totalOrdersCount => _orders.length;
-
-  int get averageTicketSize =>
-      _orders.isEmpty ? 0 : (totalDailyRevenue / _orders.length).round();
-
-  int get occupiedTablesCount =>
-      _tables.where((t) => t.status == TableStatus.occupied).length;
-
-  void toggleTheme() {
-    _themeMode =
-        _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-    notifyListeners();
-  }
-
-  void setThemeMode(ThemeMode mode) {
-    _themeMode = mode;
-    notifyListeners();
-  }
-
-  void setNavIndex(int index) {
-    _selectedNavIndex = index;
-    notifyListeners();
-  }
-
-  void setCategory(MenuCategory category) {
-    _selectedCategory = category;
-    notifyListeners();
-  }
-
-  void setSearchQuery(String query) {
-    _searchQuery = query;
-    notifyListeners();
-  }
-
-  void setTagFilter(String? tag) {
-    _selectedTagFilter = _selectedTagFilter == tag ? null : tag;
-    notifyListeners();
-  }
-
-  void setOrderType(OrderType type) {
-    _orderType = type;
-    notifyListeners();
-  }
-
-  void selectTable(String tableId) {
-    _selectedTableId = tableId;
-    notifyListeners();
-  }
-
-  bool applyPromoCode(String code) {
-    _promoCode = code.trim().toUpperCase();
-    notifyListeners();
-    return hasValidPromo;
-  }
-
-  void clearPromoCode() {
-    _promoCode = '';
-    notifyListeners();
-  }
-
-  void addToCart(
-    MenuItem item, {
-    int quantity = 1,
-    List<MenuAddOn> addOns = const [],
-    String spiceLevel = 'Normal',
-    String notes = '',
-  }) {
-    final addOnIds = addOns.map((a) => a.id).toList()..sort();
-    final existingIndex = _cart.indexWhere((c) {
-      final existingAddOnIds =
-          c.selectedAddOns.map((a) => a.id).toList()..sort();
-      return c.menuItem.id == item.id &&
-          c.spiceLevel == spiceLevel &&
-          c.notes == notes &&
-          existingAddOnIds.join(',') == addOnIds.join(',');
-    });
-
-    if (existingIndex >= 0) {
-      _cart[existingIndex].quantity += quantity;
-    } else {
-      _cart.add(
-        CartItem(
-          id: '${item.id}_${DateTime.now().microsecondsSinceEpoch}',
-          menuItem: item,
-          quantity: quantity,
-          selectedAddOns: List.of(addOns),
-          spiceLevel: spiceLevel,
-          notes: notes,
-        ),
-      );
-    }
-    notifyListeners();
-  }
-
-  int quantityInCartForMenu(String menuItemId) {
-    return _cart
-        .where((c) => c.menuItem.id == menuItemId)
-        .fold<int>(0, (sum, c) => sum + c.quantity);
-  }
-
-  void incrementCartItem(String cartItemId) {
-    final index = _cart.indexWhere((c) => c.id == cartItemId);
-    if (index >= 0) {
-      _cart[index].quantity += 1;
-      notifyListeners();
-    }
-  }
-
-  void decrementCartItem(String cartItemId) {
-    final index = _cart.indexWhere((c) => c.id == cartItemId);
-    if (index >= 0) {
-      if (_cart[index].quantity > 1) {
-        _cart[index].quantity -= 1;
-      } else {
-        _cart.removeAt(index);
-      }
-      notifyListeners();
-    }
-  }
-
-  void removeCartItem(String cartItemId) {
-    _cart.removeWhere((c) => c.id == cartItemId);
-    notifyListeners();
-  }
-
-  void clearCart() {
-    _cart.clear();
-    _promoCode = '';
-    notifyListeners();
-  }
-
-  Future<KitchenOrder> placeOrder({required String paymentMethod}) async {
-    final orderNumber = '#ORD-${_orderCounter++}';
-    final tableName = _orderType == OrderType.dineIn
-        ? selectedTable.name
-        : _orderType.label;
-
-    final orderItems = _cart.map((c) {
-      final parts = <String>[];
-      if (c.spiceLevel != 'Normal') parts.add(c.spiceLevel);
-      if (c.selectedAddOns.isNotEmpty) {
-        parts.add(c.selectedAddOns.map((a) => a.name).join(', '));
-      }
-      if (c.notes.isNotEmpty) parts.add('"${c.notes}"');
-      return KitchenOrderItem(
-        name: c.menuItem.name,
-        quantity: c.quantity,
-        variantSummary: parts.join(' • '),
-      );
-    }).toList();
-
-    final order = KitchenOrder(
-      id: 'ord_${DateTime.now().microsecondsSinceEpoch}',
-      orderNumber: orderNumber,
-      tableName: tableName,
-      orderType: _orderType,
-      items: orderItems,
-      status: KitchenStatus.pending,
-      createdAt: DateTime.now(),
-      subtotal: subtotal,
-      discount: discountAmount,
-      tax: taxAmount,
-      serviceCharge: serviceChargeAmount,
-      total: grandTotal,
-      paymentMethod: paymentMethod,
-    );
-
-    _orders.insert(0, order);
-    await _db.insertOrder(_activeDatabase, order);
-
-    if (_orderType == OrderType.dineIn) {
-      final tableIdx = _tables.indexWhere((t) => t.id == _selectedTableId);
-      if (tableIdx >= 0) {
-        _tables[tableIdx].status = TableStatus.occupied;
-        _tables[tableIdx].guestCount =
-            _tables[tableIdx].guestCount == 0 ? 2 : _tables[tableIdx].guestCount;
-        _tables[tableIdx].activeOrderNumber = orderNumber;
-        await _db.saveTable(_activeDatabase, _tables[tableIdx]);
-      }
-    }
-
-    _cart.clear();
-    _promoCode = '';
-    notifyListeners();
-    return order;
-  }
-
-  Future<void> updateTableStatus(
-    String tableId,
-    TableStatus status, {
-    int? guests,
-  }) async {
-    final idx = _tables.indexWhere((t) => t.id == tableId);
-    if (idx >= 0) {
-      _tables[idx].status = status;
-      if (status == TableStatus.available || status == TableStatus.cleaning) {
-        _tables[idx].guestCount = 0;
-        _tables[idx].activeOrderNumber = null;
-      } else if (guests != null) {
-        _tables[idx].guestCount = guests;
-      }
-      await _db.saveTable(_activeDatabase, _tables[idx]);
-      notifyListeners();
-    }
-  }
-
-  Future<void> advanceKitchenOrder(String orderId) async {
-    final idx = _orders.indexWhere((o) => o.id == orderId);
-    if (idx < 0) return;
-
-    final current = _orders[idx].status;
-    switch (current) {
-      case KitchenStatus.pending:
-        _orders[idx].status = KitchenStatus.cooking;
-      case KitchenStatus.cooking:
-        _orders[idx].status = KitchenStatus.ready;
-      case KitchenStatus.ready:
-        _orders[idx].status = KitchenStatus.completed;
-        final tableIdx = _tables.indexWhere(
-          (t) => t.activeOrderNumber == _orders[idx].orderNumber,
-        );
-        if (tableIdx >= 0) {
-          _tables[tableIdx].status = TableStatus.cleaning;
-          _tables[tableIdx].activeOrderNumber = null;
-          _tables[tableIdx].guestCount = 0;
-          await _db.saveTable(_activeDatabase, _tables[tableIdx]);
-        }
-      case KitchenStatus.completed:
-        break;
-    }
-    await _db.updateOrderStatus(
-      _activeDatabase,
-      _orders[idx].id,
-      _orders[idx].status,
-    );
-    notifyListeners();
+  Future<void> restoreBackup(String backupFilePath) async {
+    await _db.restoreDatabase(_activeDatabase, backupFilePath);
+    await reloadAllData();
   }
 }

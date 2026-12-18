@@ -8,23 +8,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  test('Multi-database SQLite isolates users and company profiles', () async {
-    final tempDir = await Directory.systemTemp.createTemp('acaresto_db_test_');
-    addTearDown(() async {
-      if (tempDir.existsSync()) {
-        await tempDir.delete(recursive: true);
-      }
+  test('Multi-database SQLite, transactional POS checkout, stock guard & void',
+      () async {
+    final tempDir = Directory.systemTemp.createTempSync('acaresto_pos_test_');
+    addTearDown(() {
+      try {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      } catch (_) {}
     });
 
     final dbService = DatabaseService(customDirectoryPath: tempDir.path);
     final dbs = await dbService.listDatabases();
     expect(dbs, contains('database1.db'));
 
-    expect(
-      await dbService.authenticate('database1.db', 'admin', 'admin'),
-      isTrue,
-    );
+    final adminUser =
+        await dbService.authenticate('database1.db', 'admin', 'admin');
+    expect(adminUser, isNotNull);
+    expect(adminUser!.permissions.canVoid, isTrue);
 
+    // Create second isolated database
     await dbService.createDatabase(
       'cabang_bali',
       const CompanyProfile(
@@ -33,34 +35,47 @@ void main() {
         address: 'Jl. Seminyak No. 10',
         email: 'halo@balibistro.id',
         phone: '0811-2233-4455',
-        logoIndex: 1,
       ),
     );
 
-    await dbService.updateCredentials(
-      dbName: 'database1.db',
-      currentUsername: 'admin',
-      newUsername: 'kasir1',
-      newPassword: 'secret',
+    final ctrl = RestaurantController(
+      databaseService: dbService,
+      skipInitialLoad: true,
     );
+    await ctrl.initialize();
+    expect(await ctrl.login(dbName: 'database1.db', username: 'admin', password: 'admin'), isTrue);
 
-    expect(
-      await dbService.authenticate('database1.db', 'admin', 'admin'),
-      isFalse,
+    // Scan barcode & checkout
+    final firstProd = ctrl.products.first;
+    final initialStock = firstProd.stock;
+    expect(ctrl.scanBarcodeAndAdd(firstProd.barcode), isNull);
+    expect(ctrl.posTotalItems, 1);
+
+    // Prevent negative stock
+    expect(ctrl.updatePosCartQty(firstProd.id, initialStock + 5), isNotNull);
+
+    final sale = await ctrl.checkoutPos(
+      cashPaid: ctrl.posGrandTotal,
+      nonCashPaid: 0,
+      nonCashMethod: 'QRIS',
+      paymentType: 'Tunai',
     );
-    expect(
-      await dbService.authenticate('database1.db', 'kasir1', 'secret'),
-      isTrue,
-    );
-    expect(
-      await dbService.authenticate('cabang_bali.db', 'admin', 'admin'),
-      isTrue,
-    );
-    final profile2 = await dbService.loadCompanyProfile('cabang_bali.db');
-    expect(profile2.name, 'Bali Bistro');
+    expect(sale.invoiceNumber, startsWith('INV-'));
+
+    final updatedProd = ctrl.products.firstWhere((p) => p.id == firstProd.id);
+    expect(updatedProd.stock, initialStock - 1);
+
+    // Void restores stock
+    await ctrl.voidSaleTransaction(sale: sale, reason: 'Test void');
+    final restoredProd = ctrl.products.firstWhere((p) => p.id == firstProd.id);
+    expect(restoredProd.stock, initialStock);
+
+    // Second database remains completely untouched
+    final baliSales = await dbService.loadSales('cabang_bali.db');
+    expect(baliSales, isEmpty);
   });
 
-  testWidgets('AcaResto login, desktop POS, and cart flow',
+  testWidgets('AcaResto desktop login, dashboard, and POS barcode flow',
       (WidgetTester tester) async {
     final tempDir = Directory.systemTemp.createTempSync('acaresto_ui_test_');
     addTearDown(() {
@@ -83,25 +98,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.text('Masuk ke Aplikasi'), findsOneWidget);
-    final loggedIn = await tester.runAsync(
+    final ok = await tester.runAsync(
       () => controller.login(
         dbName: 'database1.db',
         username: 'admin',
         password: 'admin',
       ),
     );
-    expect(loggedIn, isTrue);
+    expect(ok, isTrue);
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('Katalog Menu & Kasir'), findsOneWidget);
-    expect(find.text('Pesanan Aktif'), findsOneWidget);
+    expect(find.text('Buka Kasir POS'), findsOneWidget);
+    await tester.tap(find.text('Buka Kasir POS'));
+    await tester.pump(const Duration(milliseconds: 400));
 
-    await tester.tap(find.byIcon(Icons.add_rounded).first);
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('1 item dipilih'), findsOneWidget);
+    expect(find.text('Keranjang POS (0)'), findsOneWidget);
   });
 
-  testWidgets('AcaResto responsive mobile layout after login',
+  testWidgets('AcaResto mobile layout renders cleanly',
       (WidgetTester tester) async {
     final tempDir = Directory.systemTemp.createTempSync('acaresto_mob_test_');
     addTearDown(() {

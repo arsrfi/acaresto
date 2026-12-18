@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../state/restaurant_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/acaresto_logo.dart';
 import 'database_onboarding_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -111,50 +112,38 @@ class _LoginScreenState extends State<LoginScreen> {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Brand Preview for Selected Database
-                        Row(
-                          children: [
-                            AnimatedContainer(
-                              duration: const Duration(milliseconds: 250),
-                              width: 52,
-                              height: 52,
-                              decoration: BoxDecoration(
-                                color: profile.brandColor,
-                                borderRadius: BorderRadius.circular(15),
+                        // Acaresto Brand Logo & Selected Database Preview
+                        const Center(child: AcarestoLogo(height: 52)),
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: isDark ? AppTheme.darkCard : AppTheme.lightBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: theme.dividerColor),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                profile.name,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
-                              child: Icon(
-                                profile.logoIcon,
-                                color: Colors.white,
-                                size: 28,
+                              Text(
+                                profile.tagline,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurface
+                                      .withValues(alpha: 0.65),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    profile.name,
-                                    style:
-                                        theme.textTheme.titleLarge?.copyWith(
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                  Text(
-                                    profile.tagline,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.65),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: 26),
+                        const SizedBox(height: 22),
 
                         // Database Selector
                         DropdownButtonFormField<String>(

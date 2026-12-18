@@ -1,17 +1,31 @@
 import 'package:material_ui/material_ui.dart';
 import '../state/restaurant_controller.dart';
 import '../theme/app_theme.dart';
-import '../widgets/cart_panel.dart';
-import 'analytics_screen.dart';
-import 'kitchen_screen.dart';
-import 'menu_pos_screen.dart';
-import 'settings_screen.dart';
-import 'tables_screen.dart';
+import '../widgets/acaresto_logo.dart';
+import 'admin_settings_screen.dart';
+import 'contacts_finance_screen.dart';
+import 'dashboard_screen.dart';
+import 'inventory_screen.dart';
+import 'pos_screen.dart';
+import 'purchasing_screen.dart';
+import 'reports_shift_screen.dart';
+import 'transactions_screen.dart';
 
 class HomeShell extends StatelessWidget {
   const HomeShell({super.key, required this.controller});
 
   final RestaurantController controller;
+
+  static const _navItems = [
+    ('Dashboard', Icons.dashboard_outlined),
+    ('Kasir POS', Icons.point_of_sale_outlined),
+    ('Transaksi', Icons.receipt_long_outlined),
+    ('Produk & Stok', Icons.inventory_2_outlined),
+    ('Pembelian & Retur', Icons.shopping_cart_outlined),
+    ('Keuangan & Relasi', Icons.account_balance_wallet_outlined),
+    ('Shift & Laporan', Icons.assessment_outlined),
+    ('Pengaturan', Icons.settings_outlined),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -19,50 +33,30 @@ class HomeShell extends StatelessWidget {
       listenable: controller,
       builder: (context, _) {
         final width = MediaQuery.sizeOf(context).width;
-        final isDesktopWide = width >= 1080;
-        final isTabletOrDesktop = width >= 700;
+        final isDesktop = width >= 860;
 
         final screens = [
-          MenuPosScreen(key: const ValueKey(0), controller: controller),
-          TablesScreen(key: const ValueKey(1), controller: controller),
-          KitchenScreen(key: const ValueKey(2), controller: controller),
-          AnalyticsScreen(key: const ValueKey(3), controller: controller),
-          SettingsScreen(key: const ValueKey(4), controller: controller),
+          DashboardScreen(key: const ValueKey(0), controller: controller),
+          PosScreen(key: const ValueKey(1), controller: controller),
+          TransactionsScreen(key: const ValueKey(2), controller: controller),
+          InventoryScreen(key: const ValueKey(3), controller: controller),
+          PurchasingScreen(key: const ValueKey(4), controller: controller),
+          ContactsFinanceScreen(key: const ValueKey(5), controller: controller),
+          ReportsShiftScreen(key: const ValueKey(6), controller: controller),
+          AdminSettingsScreen(key: const ValueKey(7), controller: controller),
         ];
 
-        final activeKitchen = controller.activeKitchenOrdersCount;
-        final profile = controller.companyProfile;
-
-        final mainBody = AnimatedSwitcher(
-          duration: const Duration(milliseconds: 240),
+        final mainContent = AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, animation) {
-            return FadeTransition(
-              opacity: animation,
-              child: child,
-            );
-          },
           child: screens[controller.selectedNavIndex],
         );
 
-        if (!isTabletOrDesktop) {
+        if (!isDesktop) {
           return Scaffold(
             appBar: AppBar(
-              title: Row(
-                children: [
-                  _brandBadge(profile.brandColor, profile.logoIcon),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      profile.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w900),
-                    ),
-                  ),
-                ],
-              ),
+              title: const AcarestoLogo(height: 30),
               actions: [
                 IconButton(
                   tooltip: 'Ganti Tema',
@@ -73,174 +67,45 @@ class HomeShell extends StatelessWidget {
                         : Icons.dark_mode_rounded,
                   ),
                 ),
-                if (controller.selectedNavIndex == 0)
-                  IconButton(
-                    tooltip: 'Keranjang',
-                    onPressed: () => _openCartSheet(context),
-                    icon: Badge.count(
-                      count: controller.totalCartItems,
-                      isLabelVisible: controller.totalCartItems > 0,
-                      child: const Icon(Icons.shopping_bag_rounded),
-                    ),
-                  ),
               ],
             ),
-            body: Stack(
-              children: [
-                mainBody,
-                if (controller.selectedNavIndex == 0 &&
-                    controller.totalCartItems > 0)
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 12,
-                    child: _floatingCartBar(context),
-                  ),
-              ],
+            drawer: Drawer(
+              child: _buildSidebarContent(context, closeDrawerOnTap: true),
             ),
+            body: mainContent,
             bottomNavigationBar: NavigationBar(
-              selectedIndex: controller.selectedNavIndex,
+              selectedIndex: controller.selectedNavIndex.clamp(0, 3),
               onDestinationSelected: controller.setNavIndex,
-              destinations: [
-                const NavigationDestination(
-                  icon: Icon(Icons.restaurant_menu_rounded),
-                  label: 'Menu',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.table_restaurant_rounded),
-                  label: 'Meja',
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.dashboard_outlined),
+                  label: 'Dashboard',
                 ),
                 NavigationDestination(
-                  icon: Badge.count(
-                    count: activeKitchen,
-                    isLabelVisible: activeKitchen > 0,
-                    child: const Icon(Icons.soup_kitchen_rounded),
-                  ),
-                  label: 'Dapur',
+                  icon: Icon(Icons.point_of_sale_outlined),
+                  label: 'POS',
                 ),
-                const NavigationDestination(
-                  icon: Icon(Icons.analytics_rounded),
-                  label: 'Laporan',
+                NavigationDestination(
+                  icon: Icon(Icons.receipt_long_outlined),
+                  label: 'Transaksi',
                 ),
-                const NavigationDestination(
-                  icon: Icon(Icons.settings_rounded),
-                  label: 'Atur',
+                NavigationDestination(
+                  icon: Icon(Icons.inventory_2_outlined),
+                  label: 'Stok',
                 ),
               ],
             ),
           );
         }
 
-        // Tablet & Desktop Layout
-        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Scaffold(
           body: Row(
             children: [
-              Container(
-                width: 88,
-                decoration: BoxDecoration(
-                  color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
-                  border: Border(
-                    right: BorderSide(color: Theme.of(context).dividerColor),
-                  ),
-                ),
-                child: Column(
-                  children: [
-                    const SizedBox(height: 20),
-                    _brandBadge(profile.brandColor, profile.logoIcon),
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        profile.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Expanded(
-                      child: NavigationRail(
-                        backgroundColor: Colors.transparent,
-                        selectedIndex: controller.selectedNavIndex,
-                        onDestinationSelected: controller.setNavIndex,
-                        labelType: NavigationRailLabelType.all,
-                        indicatorColor:
-                            profile.brandColor.withValues(alpha: 0.16),
-                        selectedIconTheme:
-                            IconThemeData(color: profile.brandColor),
-                        selectedLabelTextStyle: TextStyle(
-                          color: profile.brandColor,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 11,
-                        ),
-                        destinations: [
-                          const NavigationRailDestination(
-                            icon: Icon(Icons.restaurant_menu_rounded),
-                            label: Text('Menu'),
-                          ),
-                          const NavigationRailDestination(
-                            icon: Icon(Icons.table_restaurant_rounded),
-                            label: Text('Meja'),
-                          ),
-                          NavigationRailDestination(
-                            icon: Badge.count(
-                              count: activeKitchen,
-                              isLabelVisible: activeKitchen > 0,
-                              child: const Icon(Icons.soup_kitchen_rounded),
-                            ),
-                            label: const Text('Dapur'),
-                          ),
-                          const NavigationRailDestination(
-                            icon: Icon(Icons.analytics_rounded),
-                            label: Text('Laporan'),
-                          ),
-                          const NavigationRailDestination(
-                            icon: Icon(Icons.settings_rounded),
-                            label: Text('Atur'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (!isDesktopWide && controller.selectedNavIndex == 0)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: IconButton.filledTonal(
-                          tooltip: 'Buka Keranjang',
-                          onPressed: () => _openCartSheet(context),
-                          icon: Badge.count(
-                            count: controller.totalCartItems,
-                            isLabelVisible: controller.totalCartItems > 0,
-                            child: const Icon(Icons.shopping_bag_rounded),
-                          ),
-                        ),
-                      ),
-                    IconButton(
-                      tooltip: controller.isDarkMode
-                          ? 'Mode Terang'
-                          : 'Mode Gelap',
-                      onPressed: controller.toggleTheme,
-                      icon: Icon(
-                        controller.isDarkMode
-                            ? Icons.light_mode_rounded
-                            : Icons.dark_mode_rounded,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                ),
+              SizedBox(
+                width: 230,
+                child: _buildSidebarContent(context),
               ),
-
-              Expanded(child: mainBody),
-
-              if (isDesktopWide && controller.selectedNavIndex == 0)
-                SizedBox(
-                  width: 350,
-                  child: CartPanel(controller: controller),
-                ),
+              Expanded(child: mainContent),
             ],
           ),
         );
@@ -248,76 +113,120 @@ class HomeShell extends StatelessWidget {
     );
   }
 
-  Widget _brandBadge(Color color, IconData icon) {
-    return Container(
-      width: 42,
-      height: 42,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(13),
-      ),
-      child: Icon(
-        icon,
-        color: Colors.white,
-        size: 22,
-      ),
-    );
-  }
+  Widget _buildSidebarContent(
+    BuildContext context, {
+    bool closeDrawerOnTap = false,
+  }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
 
-  Widget _floatingCartBar(BuildContext context) {
-    return Material(
-      elevation: 8,
-      borderRadius: BorderRadius.circular(16),
-      color: AppTheme.primary,
-      child: InkWell(
-        onTap: () => _openCartSheet(context),
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              const Icon(Icons.shopping_bag_rounded, color: Colors.white),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  '${controller.totalCartItems} Item • ${formatIdr(controller.grandTotal)}',
-                  style: const TextStyle(
-                    color: Colors.white,
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? AppTheme.darkSurface : AppTheme.lightSurface,
+        border: Border(right: BorderSide(color: theme.dividerColor)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const AcarestoLogo(height: 36),
+                const SizedBox(height: 10),
+                Text(
+                  controller.companyProfile.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w800,
-                    fontSize: 14,
                   ),
                 ),
-              ),
-              const Text(
-                'Lihat Pesanan',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
+                Text(
+                  controller.activeDatabase,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.55),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 4),
-              const Icon(Icons.chevron_right_rounded, color: Colors.white),
-            ],
+              ],
+            ),
           ),
-        ),
-      ),
-    );
-  }
-
-  void _openCartSheet(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.88,
-        child: ListenableBuilder(
-          listenable: controller,
-          builder: (context, _) => CartPanel(
-            controller: controller,
-            isModal: true,
+          const Divider(height: 24),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              itemCount: _navItems.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 4),
+              itemBuilder: (context, index) {
+                final item = _navItems[index];
+                final selected = controller.selectedNavIndex == index;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () {
+                    controller.setNavIndex(index);
+                    if (closeDrawerOnTap) {
+                      Navigator.pop(context);
+                    }
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? AppTheme.primary.withValues(alpha: 0.14)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          item.$2,
+                          size: 19,
+                          color: selected
+                              ? AppTheme.primary
+                              : theme.colorScheme.onSurface
+                                  .withValues(alpha: 0.65),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            item.$1,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight:
+                                  selected ? FontWeight.w800 : FontWeight.w500,
+                              color: selected ? AppTheme.primary : null,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
           ),
-        ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: controller.toggleTheme,
+                    child: Text(
+                      controller.isDarkMode ? 'Light Mode' : 'Dark Mode',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

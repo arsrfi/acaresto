@@ -4,26 +4,26 @@ import 'package:material_ui/material_ui.dart';
 class AppTheme {
   AppTheme._();
 
-  // Brand palette — Warm Culinary Luxury
-  static const Color primary = Color(0xFFE06D3B); // Terracotta Saffron
-  static const Color primaryDark = Color(0xFFC45424);
-  static const Color secondary = Color(0xFF2E7D5B); // Deep Sage / Emerald
-  static const Color accentGold = Color(0xFFD99B26);
+  // Brand palette — Modern POS & Store Management (aligned with Acaresto logo)
+  static const Color primary = Color(0xFF0EA5E9); // Electric Sky Blue
+  static const Color primaryDark = Color(0xFF0284C7);
+  static const Color secondary = Color(0xFF10B981); // Emerald
+  static const Color accentGold = Color(0xFFF59E0B);
   static const Color info = Color(0xFF3B82F6);
-  static const Color danger = Color(0xFFDC3545);
+  static const Color danger = Color(0xFFEF4444);
   static const Color purple = Color(0xFF8B5CF6);
 
-  // Dark surfaces
-  static const Color darkBg = Color(0xFF121110);
-  static const Color darkSurface = Color(0xFF1B1917);
-  static const Color darkCard = Color(0xFF24211E);
-  static const Color darkBorder = Color(0xFF332F2B);
+  // Dark surfaces (preferred)
+  static const Color darkBg = Color(0xFF0F131A);
+  static const Color darkSurface = Color(0xFF161C26);
+  static const Color darkCard = Color(0xFF1E2633);
+  static const Color darkBorder = Color(0xFF2B3547);
 
   // Light surfaces
-  static const Color lightBg = Color(0xFFF7F4EF);
+  static const Color lightBg = Color(0xFFF4F6FA);
   static const Color lightSurface = Color(0xFFFFFFFF);
   static const Color lightCard = Color(0xFFFFFFFF);
-  static const Color lightBorder = Color(0xFFE7E0D6);
+  static const Color lightBorder = Color(0xFFE2E8F0);
 
   static ThemeData lightTheme() {
     final base = ThemeData(
