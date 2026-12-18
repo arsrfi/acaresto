@@ -95,10 +95,11 @@ class DatabaseService {
 
     final db = await openDatabase(
       dbPath,
-      version: 4,
+      version: 5,
       onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, version) async => _createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) async => _upgradeSchema(db),
+      onOpen: (db) async => _ensureMigrated(db),
     );
 
     try {
@@ -146,11 +147,21 @@ class DatabaseService {
     final dbPath = await getDatabaseFilePath(dbName);
     return openDatabase(
       dbPath,
-      version: 4,
+      version: 5,
       onConfigure: (db) async => db.execute('PRAGMA foreign_keys = ON'),
       onCreate: (db, version) async => _createSchema(db),
       onUpgrade: (db, oldVersion, newVersion) async => _upgradeSchema(db),
+      onOpen: (db) async => _ensureMigrated(db),
     );
+  }
+
+  Future<void> _ensureMigrated(Database db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(users)');
+    final colNames = cols.map((c) => c['name'] as String).toSet();
+    if (!colNames.contains('is_active') ||
+        !colNames.contains('permissions_json')) {
+      await _upgradeSchema(db);
+    }
   }
 
   Future<void> _ensureColumn(
