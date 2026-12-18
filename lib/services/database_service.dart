@@ -153,26 +153,46 @@ class DatabaseService {
     );
   }
 
+  Future<void> _ensureColumn(
+    Database db,
+    String table,
+    String column,
+    String definition,
+  ) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    final colNames = cols.map((c) => c['name'] as String).toSet();
+    if (!colNames.contains(column)) {
+      await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+    }
+  }
+
   Future<void> _upgradeSchema(Database db) async {
     await _createSchema(db);
-    // Safely add new columns to existing v2 tables if needed
-    final prodCols = await db.rawQuery('PRAGMA table_info(products)');
-    final colNames = prodCols.map((c) => c['name'] as String).toSet();
-    if (!colNames.contains('brand')) {
-      await db.execute("ALTER TABLE products ADD COLUMN brand TEXT NOT NULL DEFAULT 'Umum'");
-    }
-    if (!colNames.contains('wholesale_price')) {
-      await db.execute('ALTER TABLE products ADD COLUMN wholesale_price INTEGER NOT NULL DEFAULT 0');
-    }
-    if (!colNames.contains('reseller_price')) {
-      await db.execute('ALTER TABLE products ADD COLUMN reseller_price INTEGER NOT NULL DEFAULT 0');
-    }
-    if (!colNames.contains('max_stock')) {
-      await db.execute('ALTER TABLE products ADD COLUMN max_stock INTEGER NOT NULL DEFAULT 500');
-    }
-    if (!colNames.contains('description')) {
-      await db.execute("ALTER TABLE products ADD COLUMN description TEXT NOT NULL DEFAULT ''");
-    }
+    await _ensureColumn(db, 'company_profile', 'tax_rate', 'REAL NOT NULL DEFAULT 10.0');
+    await _ensureColumn(db, 'users', 'full_name', "TEXT NOT NULL DEFAULT 'User'");
+    await _ensureColumn(db, 'users', 'permissions_json', "TEXT NOT NULL DEFAULT '{}'");
+    await _ensureColumn(db, 'users', 'is_active', 'INTEGER NOT NULL DEFAULT 1');
+    await _ensureColumn(db, 'categories', 'code', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(db, 'categories', 'subcategory', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(db, 'products', 'brand', "TEXT NOT NULL DEFAULT 'Umum'");
+    await _ensureColumn(db, 'products', 'wholesale_price', 'INTEGER NOT NULL DEFAULT 0');
+    await _ensureColumn(db, 'products', 'reseller_price', 'INTEGER NOT NULL DEFAULT 0');
+    await _ensureColumn(db, 'products', 'max_stock', 'INTEGER NOT NULL DEFAULT 500');
+    await _ensureColumn(db, 'products', 'description', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(db, 'customers', 'code', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(db, 'customers', 'email', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(db, 'customers', 'customer_type', "TEXT NOT NULL DEFAULT 'Reguler'");
+    await _ensureColumn(db, 'customers', 'special_discount_pct', 'REAL NOT NULL DEFAULT 0');
+    await _ensureColumn(db, 'customers', 'credit_limit', 'INTEGER NOT NULL DEFAULT 0');
+    await _ensureColumn(db, 'suppliers', 'code', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(db, 'suppliers', 'email', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(db, 'purchases', 'supplier_invoice_number', "TEXT NOT NULL DEFAULT ''");
+    await _ensureColumn(db, 'purchases', 'discount_amount', 'INTEGER NOT NULL DEFAULT 0');
+    await _ensureColumn(db, 'purchases', 'tax_amount', 'INTEGER NOT NULL DEFAULT 0');
+    await _ensureColumn(db, 'purchases', 'extra_cost', 'INTEGER NOT NULL DEFAULT 0');
+    await _ensureColumn(db, 'stock_movements', 'warehouse_name', "TEXT NOT NULL DEFAULT 'Gudang Utama'");
+    await _ensureColumn(db, 'cash_entries', 'account_name', "TEXT NOT NULL DEFAULT 'Kas Utama'");
+    await _ensureColumn(db, 'debts', 'due_date', 'TEXT');
     await _seedCoaAndDefaults(db);
   }
 

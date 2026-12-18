@@ -35,19 +35,27 @@ class _LoginScreenState extends State<LoginScreen> {
       _errorText = null;
     });
 
-    final ok = await widget.controller.login(
-      dbName: widget.controller.activeDatabase,
-      username: _usernameCtrl.text,
-      password: _passwordCtrl.text,
-    );
-
-    if (mounted) {
-      setState(() {
-        _submitting = false;
-        if (!ok) {
+    try {
+      final ok = await widget.controller.login(
+        dbName: widget.controller.activeDatabase,
+        username: _usernameCtrl.text,
+        password: _passwordCtrl.text,
+      );
+      if (mounted && !ok) {
+        setState(() {
           _errorText = 'Username atau password salah untuk database ini.';
-        }
-      });
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorText = 'Gagal membuka database: $e';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _submitting = false);
+      }
     }
   }
 
