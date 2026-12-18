@@ -19,28 +19,42 @@ class RestaurantController extends ChangeNotifier {
   final DatabaseService _db;
 
   ThemeMode _themeMode = ThemeMode.dark;
-  int _selectedNavIndex = 0;
+  String _selectedMenuKey = 'dashboard';
+  Widget? _subPage;
 
   // Auth & Multi-database state
   bool _isLoading = true;
   bool _isAuthenticated = false;
   List<String> _availableDatabases = ['database1.db'];
   String _activeDatabase = 'database1.db';
+  String _activeDatabasePath = '';
   AppUser? _currentUser;
   CompanyProfile _companyProfile = CompanyProfile.defaultProfile;
+  StoreSettings _storeSettings = const StoreSettings();
 
   // Store Data (per-database)
   List<StoreCategory> _categories = [];
+  List<StoreUnit> _units = [];
+  List<Warehouse> _warehouses = [];
+  List<MasterItemEntry> _masterEntries = [];
   List<Product> _products = [];
   List<Customer> _customers = [];
   List<Supplier> _suppliers = [];
+  List<PurchaseOrderDoc> _purchaseOrderDocs = [];
+  List<GoodsReceipt> _goodsReceipts = [];
+  List<PurchaseOrder> _purchases = [];
+  List<SalesOrder> _salesOrders = [];
+  List<DeliveryOrder> _deliveries = [];
   List<SaleTransaction> _sales = [];
   List<HeldTransaction> _heldTransactions = [];
-  List<PurchaseOrder> _purchases = [];
   List<ReturnRecord> _returns = [];
   List<StockMovement> _stockMovements = [];
+  List<StockTransfer> _stockTransfers = [];
+  List<StockOpnameSession> _stockOpnames = [];
   List<CashEntry> _cashEntries = [];
   List<DebtRecord> _debts = [];
+  List<AccountCoa> _accounts = [];
+  List<JournalEntry> _journals = [];
   List<CashierShift> _shifts = [];
   List<AppUser> _users = [];
   List<AuditLog> _auditLogs = [];
@@ -56,30 +70,45 @@ class RestaurantController extends ChangeNotifier {
   // Getters
   ThemeMode get themeMode => _themeMode;
   bool get isDarkMode => _themeMode == ThemeMode.dark;
-  int get selectedNavIndex => _selectedNavIndex;
+  String get selectedMenuKey => _selectedMenuKey;
+  Widget? get subPage => _subPage;
 
   bool get isLoading => _isLoading;
   bool get isAuthenticated => _isAuthenticated;
   List<String> get availableDatabases => List.unmodifiable(_availableDatabases);
   String get activeDatabase => _activeDatabase;
+  String get activeDatabasePath => _activeDatabasePath;
   AppUser? get currentUser => _currentUser;
   String get currentUsername => _currentUser?.username ?? 'admin';
   UserPermissions get permissions =>
       _currentUser?.permissions ?? UserPermissions.adminAll;
   CompanyProfile get companyProfile => _companyProfile;
+  StoreSettings get storeSettings => _storeSettings;
 
   List<StoreCategory> get categories => List.unmodifiable(_categories);
+  List<StoreUnit> get units => List.unmodifiable(_units);
+  List<Warehouse> get warehouses => List.unmodifiable(_warehouses);
+  List<MasterItemEntry> get masterEntries => List.unmodifiable(_masterEntries);
   List<Product> get products => List.unmodifiable(_products);
   List<Customer> get customers => List.unmodifiable(_customers);
   List<Supplier> get suppliers => List.unmodifiable(_suppliers);
+  List<PurchaseOrderDoc> get purchaseOrderDocs =>
+      List.unmodifiable(_purchaseOrderDocs);
+  List<GoodsReceipt> get goodsReceipts => List.unmodifiable(_goodsReceipts);
+  List<PurchaseOrder> get purchases => List.unmodifiable(_purchases);
+  List<SalesOrder> get salesOrders => List.unmodifiable(_salesOrders);
+  List<DeliveryOrder> get deliveries => List.unmodifiable(_deliveries);
   List<SaleTransaction> get sales => List.unmodifiable(_sales);
   List<HeldTransaction> get heldTransactions =>
       List.unmodifiable(_heldTransactions);
-  List<PurchaseOrder> get purchases => List.unmodifiable(_purchases);
   List<ReturnRecord> get returns => List.unmodifiable(_returns);
   List<StockMovement> get stockMovements => List.unmodifiable(_stockMovements);
+  List<StockTransfer> get stockTransfers => List.unmodifiable(_stockTransfers);
+  List<StockOpnameSession> get stockOpnames => List.unmodifiable(_stockOpnames);
   List<CashEntry> get cashEntries => List.unmodifiable(_cashEntries);
   List<DebtRecord> get debts => List.unmodifiable(_debts);
+  List<AccountCoa> get accounts => List.unmodifiable(_accounts);
+  List<JournalEntry> get journals => List.unmodifiable(_journals);
   List<CashierShift> get shifts => List.unmodifiable(_shifts);
   List<AppUser> get users => List.unmodifiable(_users);
   List<AuditLog> get auditLogs => List.unmodifiable(_auditLogs);
@@ -100,9 +129,8 @@ class RestaurantController extends ChangeNotifier {
   double get taxPercent => _taxPercent;
 
   Customer? get selectedCustomer {
-    if (_selectedCustomerId == null) {
-      return _customers.isNotEmpty ? _customers.first : null;
-    }
+    if (_customers.isEmpty) return null;
+    if (_selectedCustomerId == null) return _customers.first;
     return _customers.firstWhere(
       (c) => c.id == _selectedCustomerId,
       orElse: () => _customers.first,
@@ -137,7 +165,7 @@ class RestaurantController extends ChangeNotifier {
 
   int get posGrandTotal => posTaxable + posTaxAmount;
 
-  // Dashboard & Report KPIs (calculated from real SQLite data)
+  // Dashboard & Report KPIs
   List<SaleTransaction> get completedSales =>
       _sales.where((s) => s.status == 'completed').toList();
 
@@ -161,13 +189,19 @@ class RestaurantController extends ChangeNotifier {
         .length;
   }
 
+  int get totalPurchasesAmount =>
+      _purchases.fold<int>(0, (sum, p) => sum + p.totalAmount);
+
   int get totalInventoryAssetValue => _products.fold<int>(
         0,
         (sum, p) => sum + (p.buyPrice * p.stock.clamp(0, 999999)),
       );
 
   List<Product> get lowStockProducts =>
-      _products.where((p) => p.isLowStock).toList();
+      _products.where((p) => p.isLowStock && !p.isOutOfStock).toList();
+
+  List<Product> get outOfStockProducts =>
+      _products.where((p) => p.isOutOfStock).toList();
 
   int get totalReceivables => _debts
       .where((d) => d.type == 'Piutang' && d.status != 'Lunas')
@@ -195,6 +229,23 @@ class RestaurantController extends ChangeNotifier {
 
   int get totalGrossProfit => totalGrossSales - totalCogs;
 
+  // --- Full-Screen Navigation ---
+  void selectMenu(String key) {
+    _selectedMenuKey = key;
+    _subPage = null;
+    notifyListeners();
+  }
+
+  void openFullScreenPage(Widget page) {
+    _subPage = page;
+    notifyListeners();
+  }
+
+  void closeFullScreenPage() {
+    _subPage = null;
+    notifyListeners();
+  }
+
   // --- Lifecycle ---
   Future<void> initialize() async {
     _isLoading = true;
@@ -204,6 +255,7 @@ class RestaurantController extends ChangeNotifier {
       if (!_availableDatabases.contains(_activeDatabase)) {
         _activeDatabase = _availableDatabases.first;
       }
+      _activeDatabasePath = await _db.getDatabaseFilePath(_activeDatabase);
       _companyProfile = await _db.loadCompanyProfile(_activeDatabase);
     } finally {
       _isLoading = false;
@@ -213,6 +265,7 @@ class RestaurantController extends ChangeNotifier {
 
   Future<void> selectDatabaseForLogin(String dbName) async {
     _activeDatabase = dbName;
+    _activeDatabasePath = await _db.getDatabaseFilePath(dbName);
     _companyProfile = await _db.loadCompanyProfile(dbName);
     notifyListeners();
   }
@@ -226,8 +279,10 @@ class RestaurantController extends ChangeNotifier {
     if (user == null) return false;
 
     _activeDatabase = dbName;
+    _activeDatabasePath = await _db.getDatabaseFilePath(dbName);
     _currentUser = user;
-    _selectedNavIndex = 0;
+    _selectedMenuKey = 'dashboard';
+    _subPage = null;
     await reloadAllData();
     _isAuthenticated = true;
     notifyListeners();
@@ -237,23 +292,37 @@ class RestaurantController extends ChangeNotifier {
   void logout() {
     _isAuthenticated = false;
     _currentUser = null;
+    _subPage = null;
     _posCart.clear();
     notifyListeners();
   }
 
   Future<void> reloadAllData() async {
     _companyProfile = await _db.loadCompanyProfile(_activeDatabase);
+    _storeSettings = await _db.loadStoreSettings(_activeDatabase);
+    _taxPercent = _storeSettings.defaultTaxPct;
     _categories = await _db.loadCategories(_activeDatabase);
+    _units = await _db.loadUnits(_activeDatabase);
+    _warehouses = await _db.loadWarehouses(_activeDatabase);
+    _masterEntries = await _db.loadMasterEntries(_activeDatabase);
     _products = await _db.loadProducts(_activeDatabase);
     _customers = await _db.loadCustomers(_activeDatabase);
     _suppliers = await _db.loadSuppliers(_activeDatabase);
+    _purchaseOrderDocs = await _db.loadPurchaseOrderDocs(_activeDatabase);
+    _goodsReceipts = await _db.loadGoodsReceipts(_activeDatabase);
+    _purchases = await _db.loadPurchases(_activeDatabase);
+    _salesOrders = await _db.loadSalesOrders(_activeDatabase);
+    _deliveries = await _db.loadDeliveries(_activeDatabase);
     _sales = await _db.loadSales(_activeDatabase);
     _heldTransactions = await _db.loadHeldTransactions(_activeDatabase);
-    _purchases = await _db.loadPurchases(_activeDatabase);
     _returns = await _db.loadReturns(_activeDatabase);
     _stockMovements = await _db.loadStockMovements(_activeDatabase);
+    _stockTransfers = await _db.loadStockTransfers(_activeDatabase);
+    _stockOpnames = await _db.loadStockOpnames(_activeDatabase);
     _cashEntries = await _db.loadCashEntries(_activeDatabase);
     _debts = await _db.loadDebts(_activeDatabase);
+    _accounts = await _db.loadAccounts(_activeDatabase);
+    _journals = await _db.loadJournals(_activeDatabase);
     _shifts = await _db.loadShifts(_activeDatabase);
     _users = await _db.loadUsers(_activeDatabase);
     _auditLogs = await _db.loadAuditLogs(_activeDatabase);
@@ -274,20 +343,20 @@ class RestaurantController extends ChangeNotifier {
     );
     _availableDatabases = await _db.listDatabases();
     _activeDatabase = created;
+    _activeDatabasePath = await _db.getDatabaseFilePath(created);
     _companyProfile = profile;
     notifyListeners();
     return created;
   }
 
-  // --- Theme & Navigation ---
   void toggleTheme() {
     _themeMode =
         _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
     notifyListeners();
   }
 
-  void setNavIndex(int index) {
-    _selectedNavIndex = index;
+  void setThemeMode(ThemeMode mode) {
+    _themeMode = mode;
     notifyListeners();
   }
 
@@ -304,6 +373,10 @@ class RestaurantController extends ChangeNotifier {
 
   void setSelectedCustomer(String? customerId) {
     _selectedCustomerId = customerId;
+    final cust = selectedCustomer;
+    if (cust != null && cust.specialDiscountPct > 0) {
+      _discountPercent = cust.specialDiscountPct;
+    }
     notifyListeners();
   }
 
@@ -317,7 +390,7 @@ class RestaurantController extends ChangeNotifier {
     notifyListeners();
   }
 
-  String? addToPosCart(Product product, {int qty = 1}) {
+  String? addToPosCart(Product product, {int qty = 1, String? priceTier}) {
     final existingIdx =
         _posCart.indexWhere((line) => line.product.id == product.id);
     final currentQty = existingIdx >= 0 ? _posCart[existingIdx].quantity : 0;
@@ -327,10 +400,14 @@ class RestaurantController extends ChangeNotifier {
       return 'Stok ${product.name} tidak mencukupi (tersedia: ${product.stock}).';
     }
 
+    final custType = selectedCustomer?.customerType ?? 'Reguler';
+    final tier = priceTier ??
+        (custType == 'Grosir' || custType == 'Reseller' ? custType : 'Eceran');
+
     if (existingIdx >= 0) {
       _posCart[existingIdx].quantity = nextQty;
     } else {
-      _posCart.add(PosCartLine(product: product, quantity: qty));
+      _posCart.add(PosCartLine(product: product, quantity: qty, priceTier: tier));
     }
     notifyListeners();
     return null;
@@ -338,7 +415,7 @@ class RestaurantController extends ChangeNotifier {
 
   String? scanBarcodeAndAdd(String barcode) {
     final code = barcode.trim().toLowerCase();
-    if (code.isEmpty) return 'Masukkan barcode atau SKU.';
+    if (code.isEmpty) return 'Masukkan barcode atau kode barang.';
     final match = _products.where(
       (p) =>
           p.isActive &&
@@ -367,6 +444,14 @@ class RestaurantController extends ChangeNotifier {
     return null;
   }
 
+  void updatePosCartTier(String productId, String tier) {
+    final idx = _posCart.indexWhere((l) => l.product.id == productId);
+    if (idx >= 0) {
+      _posCart[idx].priceTier = tier;
+      notifyListeners();
+    }
+  }
+
   void clearPosCart() {
     _posCart.clear();
     _discountPercent = 0;
@@ -388,7 +473,7 @@ class RestaurantController extends ChangeNotifier {
                 barcode: l.product.barcode,
                 quantity: l.quantity,
                 buyPrice: l.product.buyPrice,
-                sellPrice: l.product.sellPrice,
+                sellPrice: l.activeUnitPrice,
                 discount: l.itemDiscount,
               ))
           .toList(),
@@ -435,7 +520,7 @@ class RestaurantController extends ChangeNotifier {
     final dateTag =
         '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
     final seq = (_sales.length + 1).toString().padLeft(4, '0');
-    final invoiceNumber = 'INV-$dateTag-$seq';
+    final invoiceNumber = '${_storeSettings.invoicePrefix}-$dateTag-$seq';
 
     final totalPaid = cashPaid + nonCashPaid;
     final changeAmount =
@@ -457,7 +542,7 @@ class RestaurantController extends ChangeNotifier {
                 barcode: l.product.barcode,
                 quantity: l.quantity,
                 buyPrice: l.product.buyPrice,
-                sellPrice: l.product.sellPrice,
+                sellPrice: l.activeUnitPrice,
                 discount: l.itemDiscount,
               ))
           .toList(),
@@ -502,9 +587,29 @@ class RestaurantController extends ChangeNotifier {
     await reloadAllData();
   }
 
-  // --- Products & Categories ---
+  // --- Master Data CRUD ---
   Future<void> saveCategory(StoreCategory category) async {
     await _db.saveCategory(_activeDatabase, category);
+    await reloadAllData();
+  }
+
+  Future<void> deleteCategory(String id) async {
+    await _db.deleteCategory(_activeDatabase, id);
+    await reloadAllData();
+  }
+
+  Future<void> saveUnit(StoreUnit unit) async {
+    await _db.saveUnit(_activeDatabase, unit);
+    await reloadAllData();
+  }
+
+  Future<void> saveWarehouse(Warehouse wh) async {
+    await _db.saveWarehouse(_activeDatabase, wh);
+    await reloadAllData();
+  }
+
+  Future<void> saveMasterEntry(MasterItemEntry entry) async {
+    await _db.saveMasterEntry(_activeDatabase, entry);
     await reloadAllData();
   }
 
@@ -513,24 +618,11 @@ class RestaurantController extends ChangeNotifier {
     await reloadAllData();
   }
 
-  Future<void> adjustStock({
-    required Product product,
-    required int quantityChange,
-    required String type,
-    required String note,
-  }) async {
-    await _db.adjustStock(
-      dbName: _activeDatabase,
-      product: product,
-      quantityChange: quantityChange,
-      type: type,
-      note: note,
-      actorUsername: currentUsername,
-    );
+  Future<void> deleteProduct(String id) async {
+    await _db.deleteProduct(_activeDatabase, id, currentUsername);
     await reloadAllData();
   }
 
-  // --- Customers & Suppliers ---
   Future<void> saveCustomer(Customer customer) async {
     await _db.saveCustomer(_activeDatabase, customer);
     await reloadAllData();
@@ -541,23 +633,48 @@ class RestaurantController extends ChangeNotifier {
     await reloadAllData();
   }
 
-  // --- Purchases & Returns ---
+  // --- Purchasing ---
+  Future<void> savePurchaseOrderDoc(PurchaseOrderDoc po) async {
+    await _db.savePurchaseOrderDoc(_activeDatabase, po);
+    await reloadAllData();
+  }
+
+  Future<void> recordGoodsReceipt(GoodsReceipt receipt) async {
+    await _db.recordGoodsReceipt(
+      dbName: _activeDatabase,
+      receipt: receipt,
+      actorUsername: currentUsername,
+    );
+    await reloadAllData();
+  }
+
   Future<void> recordPurchase({
     required Supplier supplier,
+    String supplierInvoiceNumber = '',
     required List<SaleItemRecord> items,
+    int discountAmount = 0,
+    int taxAmount = 0,
+    int extraCost = 0,
     required int paidAmount,
     String notes = '',
   }) async {
     final now = DateTime.now();
-    final total = items.fold<int>(0, (s, i) => s + (i.buyPrice * i.quantity));
+    final itemsTotal =
+        items.fold<int>(0, (s, i) => s + (i.buyPrice * i.quantity));
+    final total =
+        (itemsTotal - discountAmount + taxAmount + extraCost).clamp(0, 999999999);
     final seq = (_purchases.length + 1).toString().padLeft(4, '0');
     final po = PurchaseOrder(
       id: 'po_${now.microsecondsSinceEpoch}',
-      purchaseNumber: 'PO-${now.year}-$seq',
+      purchaseNumber: '${_storeSettings.purchasePrefix}-${now.year}-$seq',
+      supplierInvoiceNumber: supplierInvoiceNumber,
       supplierId: supplier.id,
       supplierName: supplier.name,
       createdAt: now,
       items: items,
+      discountAmount: discountAmount,
+      taxAmount: taxAmount,
+      extraCost: extraCost,
       totalAmount: total,
       paidAmount: paidAmount.clamp(0, total),
       status: paidAmount >= total ? 'Lunas' : 'Hutang',
@@ -571,6 +688,17 @@ class RestaurantController extends ChangeNotifier {
     await reloadAllData();
   }
 
+  // --- Sales Orders & Deliveries ---
+  Future<void> saveSalesOrder(SalesOrder so) async {
+    await _db.saveSalesOrder(_activeDatabase, so);
+    await reloadAllData();
+  }
+
+  Future<void> saveDelivery(DeliveryOrder del) async {
+    await _db.saveDelivery(_activeDatabase, del);
+    await reloadAllData();
+  }
+
   Future<void> recordReturn({
     required String type,
     required String referenceNumber,
@@ -581,7 +709,8 @@ class RestaurantController extends ChangeNotifier {
     final now = DateTime.now();
     final total = items.fold<int>(
       0,
-      (s, i) => s + ((type == 'Penjualan' ? i.sellPrice : i.buyPrice) * i.quantity),
+      (s, i) =>
+          s + ((type == 'Penjualan' ? i.sellPrice : i.buyPrice) * i.quantity),
     );
     final seq = (_returns.length + 1).toString().padLeft(4, '0');
     final ret = ReturnRecord(
@@ -603,10 +732,46 @@ class RestaurantController extends ChangeNotifier {
     await reloadAllData();
   }
 
-  // --- Cash & Debts ---
+  // --- Inventory ---
+  Future<void> adjustStock({
+    required Product product,
+    required int quantityChange,
+    required String type,
+    String warehouseName = 'Gudang Utama',
+    required String note,
+  }) async {
+    await _db.adjustStock(
+      dbName: _activeDatabase,
+      product: product,
+      quantityChange: quantityChange,
+      type: type,
+      warehouseName: warehouseName,
+      note: note,
+      actorUsername: currentUsername,
+    );
+    await reloadAllData();
+  }
+
+  Future<void> saveStockTransfer(StockTransfer transfer) async {
+    await _db.saveStockTransfer(_activeDatabase, transfer, currentUsername);
+    await reloadAllData();
+  }
+
+  Future<void> saveAndApproveOpname(
+      StockOpnameSession session, bool approve) async {
+    await _db.saveAndApproveOpname(
+      dbName: _activeDatabase,
+      session: session,
+      approveImmediately: approve,
+    );
+    await reloadAllData();
+  }
+
+  // --- Finance & Accounting ---
   Future<void> addManualCashEntry({
     required String type,
     required String category,
+    String accountName = 'Kas Utama',
     required int amount,
     required String description,
   }) async {
@@ -614,6 +779,7 @@ class RestaurantController extends ChangeNotifier {
       id: 'ce_${DateTime.now().microsecondsSinceEpoch}',
       type: type,
       category: category,
+      accountName: accountName,
       amount: amount,
       description: description,
       reference: 'MANUAL',
@@ -631,6 +797,16 @@ class RestaurantController extends ChangeNotifier {
       amount: amount,
       actorUsername: currentUsername,
     );
+    await reloadAllData();
+  }
+
+  Future<void> saveAccount(AccountCoa acc) async {
+    await _db.saveAccount(_activeDatabase, acc);
+    await reloadAllData();
+  }
+
+  Future<void> postManualJournal(JournalEntry entry) async {
+    await _db.postManualJournal(_activeDatabase, entry);
     await reloadAllData();
   }
 
@@ -656,7 +832,7 @@ class RestaurantController extends ChangeNotifier {
     await reloadAllData();
   }
 
-  // --- Users & Settings & Backup ---
+  // --- Users, Settings & Backup ---
   Future<void> saveUser(AppUser user, {String? password}) async {
     await _db.saveUser(
       dbName: _activeDatabase,
@@ -673,18 +849,15 @@ class RestaurantController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> updateCredentials({
-    required String newUsername,
-    required String newPassword,
-  }) async {
-    await _db.updateCredentials(
-      dbName: _activeDatabase,
-      currentUsername: currentUsername,
-      newUsername: newUsername,
-      newPassword: newPassword,
-    );
-    await reloadAllData();
+  Future<void> saveStoreSettings(StoreSettings settings) async {
+    _storeSettings = settings;
+    _taxPercent = settings.defaultTaxPct;
+    await _db.saveStoreSettings(_activeDatabase, settings);
+    notifyListeners();
   }
+
+  Future<String> checkDatabaseIntegrity() =>
+      _db.checkIntegrity(_activeDatabase);
 
   Future<String> backupActiveDatabase() => _db.backupDatabase(_activeDatabase);
 

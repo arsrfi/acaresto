@@ -49,7 +49,7 @@ class DashboardScreen extends StatelessWidget {
                 spacing: 10,
                 children: [
                   FilledButton(
-                    onPressed: () => controller.setNavIndex(1),
+                    onPressed: () => controller.selectMenu('sell_pos'),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppTheme.primary,
                       foregroundColor: Colors.white,
@@ -61,7 +61,7 @@ class DashboardScreen extends StatelessWidget {
                     child: const Text('Buka Kasir POS'),
                   ),
                   OutlinedButton(
-                    onPressed: () => controller.setNavIndex(6),
+                    onPressed: () => controller.selectMenu('rep_cashier'),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 18,
